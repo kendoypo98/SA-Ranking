@@ -147,21 +147,35 @@ export async function listMyHistory(kind, sinceDay) {
 
 export async function saveEvaluation({ kind, entityId, day, scores, comment }) {
   const uid = getAuth().session?.user.id
-  const row = {
-    [kind.fk]: entityId,
-    supervisor_id: uid,
-    score_date: day,
-    comment: comment.trim().slice(0, COMMENT_MAX) || null,
-  }
+  const values = { comment: comment.trim().slice(0, COMMENT_MAX) || null }
   for (const c of kind.criteria) {
     const v = Number(scores[c.key])
     if (scores[c.key] === '' || !Number.isFinite(v) || v < 0 || v > c.max) {
       throw new Error(`Enter a score from 0 to ${c.max} for every criterion.`)
     }
-    row[c.key] = Math.round(v * 100) / 100
+    values[c.key] = Math.round(v * 100) / 100
   }
-  const { error } = await supabase.from(kind.evalTable).upsert(row, { onConflict: `${kind.fk},supervisor_id,score_date` })
-  if (error) fail(error, 'Could not save. Check your connection and try again.')
+  const row = { [kind.fk]: entityId, supervisor_id: uid, score_date: day, ...values }
+  const table = () => supabase.from(kind.evalTable)
+
+  // 1) Update the day's existing score, if there is one. Correcting an OLD day must work, and the database only
+  //    lets NEW scores be created for today/yesterday. (A single "upsert" would be checked as an insert first
+  //    and could refuse an old day.)
+  const upd = await table().update(values).eq(kind.fk, entityId).eq('supervisor_id', uid).eq('score_date', day).select(kind.fk)
+  if (upd.error) fail(upd.error, 'Could not save. Check your connection and try again.')
+  if (upd.data?.length) {
+    emitChanged()
+    return row
+  }
+  // 2) Nothing to update: create it.
+  const ins = await table().insert(row)
+  if (ins.error?.code === '23505') {
+    // Saved from another tab at the same moment: it exists now, so update it instead.
+    const again = await table().update(values).eq(kind.fk, entityId).eq('supervisor_id', uid).eq('score_date', day)
+    if (again.error) fail(again.error, 'Could not save. Check your connection and try again.')
+  } else if (ins.error) {
+    fail(ins.error, 'Could not save. New scores can only be added for today and yesterday.')
+  }
   emitChanged()
   return row
 }
