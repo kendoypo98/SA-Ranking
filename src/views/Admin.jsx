@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Calendar, GraduationCap, Lock, Monitor, UserCheck, Users } from 'lucide-react'
+import { Calendar, GraduationCap, Monitor, UserCheck, Users } from 'lucide-react'
 import { KIND_LIST, KINDS } from '../criteria.js'
 import { monthOptions } from '../periods.js'
 import { listEntities, ratingProgress, setEntityActive } from '../api.js'
-import { useAuth } from '../hooks.js'
 import { toast } from '../toast.js'
-import { Avatar, Bar, Card, EmptyState, Notice, PageHeader, Segmented, Select, StatTile, cx } from '../ui.jsx'
+import { Avatar, Bar, Card, Notice, PageHeader, Segmented, Select, StatTile, cx } from '../ui.jsx'
+import Gate from './Gate.jsx'
 
 function Switch({ checked, onChange, label }) {
   return (
@@ -22,24 +22,19 @@ function Switch({ checked, onChange, label }) {
   )
 }
 
-export default function Admin() {
-  const auth = useAuth()
-  const isAdmin = auth.profile?.role === 'admin'
+function Manager() {
   const months = useMemo(() => monthOptions(12), [])
   const [kind, setKind] = useState(KINDS.student)
   const [period, setPeriod] = useState(months[0].value)
   const [lists, setLists] = useState(null) // { student: [...], lab: [...] }
-  const [progress, setProgress] = useState(null) // { student: [...], lab: [...] }
+  const [progress, setProgress] = useState(null) // [{ id, name, student, lab }]
   const [error, setError] = useState(null)
 
   const refresh = useCallback(async () => {
     try {
-      const [l, p] = await Promise.all([
-        Promise.all(KIND_LIST.map((k) => listEntities(k))),
-        Promise.all(KIND_LIST.map((k) => ratingProgress(k, period))),
-      ])
-      setLists({ student: l[0], lab: l[1] })
-      setProgress({ student: p[0], lab: p[1] })
+      const [student, lab, p] = await Promise.all([...KIND_LIST.map((k) => listEntities(k)), ratingProgress(period)])
+      setLists({ student, lab })
+      setProgress(p)
       setError(null)
     } catch (e) {
       setError(e.message)
@@ -47,8 +42,8 @@ export default function Admin() {
   }, [period])
 
   useEffect(() => {
-    if (isAdmin) refresh()
-  }, [isAdmin, refresh])
+    refresh()
+  }, [refresh])
 
   async function toggle(item) {
     try {
@@ -60,25 +55,17 @@ export default function Admin() {
     }
   }
 
-  if (!isAdmin) {
-    return (
-      <EmptyState icon={Lock} title="Administrators only">
-        Sign in with an administrator account in the <a href="#evaluate" className="font-semibold text-indigo-600 underline dark:text-indigo-400">Evaluate</a> tab.
-      </EmptyState>
-    )
-  }
-
   const items = lists?.[kind.id]
   const active = (id) => lists?.[id].filter((s) => s.active).length ?? 0
 
   return (
     <div className="space-y-10">
       <section>
-        <PageHeader title="Admin" subtitle="Control who appears on the lists and track scoring progress." />
+        <PageHeader title="Manage" subtitle="Control who appears on the lists and track scoring progress." />
         <div className="mb-6 grid gap-3 sm:grid-cols-3">
           <StatTile icon={Users} label="Active students" value={active('student')} loading={!lists} />
           <StatTile icon={Monitor} label="Active laboratories" value={active('lab')} loading={!lists} />
-          <StatTile icon={UserCheck} label="Supervisors" value={progress?.student.length ?? 0} loading={!progress} />
+          <StatTile icon={UserCheck} label="Supervisors" value={progress?.length ?? 0} loading={!progress} />
         </div>
 
         {error && <div className="mb-4"><Notice>{error}</Notice></div>}
@@ -125,7 +112,10 @@ export default function Admin() {
 
       <section aria-labelledby="progress-h">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 id="progress-h" className="text-lg font-bold">Scoring progress</h2>
+          <div>
+            <h2 id="progress-h" className="text-lg font-bold">Scoring progress</h2>
+            <p className="text-sm text-slate-600 dark:text-slate-400">How many each supervisor has scored. Scores themselves stay private.</p>
+          </div>
           <Select label="Month" icon={Calendar} value={period} onChange={(e) => setPeriod(e.target.value)} className="w-full sm:w-52">
             {months.map((m) => (
               <option key={m.value} value={m.value}>{m.label}</option>
@@ -134,14 +124,14 @@ export default function Admin() {
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           {!progress && [0, 1].map((i) => <div key={i} className="skeleton h-32" />)}
-          {progress?.student.map((p, i) => (
+          {progress?.map((p) => (
             <Card key={p.id} className="p-4">
               <div className="mb-3 flex items-center gap-3">
                 <Avatar name={p.name} size="sm" />
                 <span className="min-w-0 flex-1 truncate font-semibold">{p.name}</span>
               </div>
               {KIND_LIST.map((k) => {
-                const done = k.id === 'student' ? p.done : progress.lab[i]?.done ?? 0
+                const done = p[k.id]
                 const of = active(k.id)
                 const pct = of ? Math.min(100, Math.round((done / of) * 100)) : 0
                 return (
@@ -157,8 +147,12 @@ export default function Admin() {
             </Card>
           ))}
         </div>
-        {progress?.student.length === 0 && <p className="py-6 text-center text-sm text-slate-500">No supervisor accounts yet.</p>}
+        {progress?.length === 0 && <p className="py-6 text-center text-sm text-slate-500">No supervisor accounts yet.</p>}
       </section>
     </div>
   )
+}
+
+export default function Admin() {
+  return <Gate>{() => <Manager />}</Gate>
 }

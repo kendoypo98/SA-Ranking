@@ -200,7 +200,7 @@ create policy profiles_update_own on public.profiles for update to authenticated
   using (id = auth.uid())
   with check (id = auth.uid());
 
--- students / laboratories: supervisors and admins can read, add (the Excel import) and rename.
+-- students / laboratories: supervisors and admins can read, add (the Excel import), rename and switch on/off.
 -- Only ADMINS can delete: deleting also deletes every score recorded for it (on delete cascade), so a
 -- single stolen supervisor password must not be able to wipe the data. "Inactive" (Admin tab) hides a name.
 drop policy if exists students_select on public.students;
@@ -386,6 +386,25 @@ as $$
   join public.laboratories l on l.id = a.laboratory_id and l.active
   order by 1, l.name;
 $$;
+
+-- Scoring progress for the Manage page: how many students / laboratories each supervisor has scored in a
+-- month. Counts only. Scores and remarks stay private to each supervisor (RLS above still applies to the
+-- tables), so sharing progress cannot bias anyone. Signed-in supervisors and admins only.
+create or replace function public.scoring_progress(p_period date)
+returns table (supervisor_id uuid, supervisor_name text, students_done integer, labs_done integer)
+language sql stable security definer set search_path = ''
+as $$
+  select p.id,
+         p.full_name,
+         (select count(*)::int from public.evaluations e     where e.supervisor_id = p.id and e.period = p_period),
+         (select count(*)::int from public.lab_evaluations l where l.supervisor_id = p.id and l.period = p_period)
+  from public.profiles p
+  where p.role = 'supervisor'
+    and public.current_role_name() in ('supervisor', 'admin')
+  order by p.full_name, p.id;
+$$;
+revoke all on function public.scoring_progress(date) from public, anon;
+grant execute on function public.scoring_progress(date) to authenticated;
 
 revoke all on function public.leaderboard(date)     from public;
 revoke all on function public.lab_leaderboard(date) from public;

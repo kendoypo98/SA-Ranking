@@ -10,7 +10,7 @@ export default function Evaluate() {
         profile.role === 'admin' ? (
           <EmptyState icon={ShieldCheck} title="Administrator account">
             Administrators manage lists and track progress in the{' '}
-            <a href="#admin" className="font-semibold text-indigo-600 underline dark:text-indigo-400">Admin</a> tab. Scores are entered by supervisors.
+            <a href="#admin" className="font-semibold text-indigo-600 underline dark:text-indigo-400">Manage</a> tab. Scores are entered by supervisors.
           </EmptyState>
         ) : (
           <EvaluateForm profile={profile} />

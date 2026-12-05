@@ -133,16 +133,15 @@ export async function saveEvaluation({ kind, entityId, period, scores, comment }
   return row
 }
 
-// ---------- admin ----------
-export async function ratingProgress(kind, period) {
-  const [sup, evs] = await Promise.all([
-    supabase.from('profiles').select('id, full_name').eq('role', 'supervisor').order('full_name'),
-    supabase.from(kind.evalTable).select('supervisor_id').eq('period', period),
-  ])
-  if (sup.error || evs.error) fail(sup.error || evs.error, 'Could not load progress.')
-  return sup.data.map((s, i) => ({
-    id: s.id,
-    name: s.full_name || `Supervisor ${i + 1}`,
-    done: evs.data.filter((e) => e.supervisor_id === s.id).length,
+// ---------- progress (Manage page) ----------
+/** Per supervisor: how many students and laboratories they scored in `period`. Counts only, never scores. */
+export async function ratingProgress(period) {
+  const { data, error } = await supabase.rpc('scoring_progress', { p_period: period })
+  if (error) fail(error, 'Could not load progress.')
+  return (data ?? []).map((r, i) => ({
+    id: r.supervisor_id,
+    name: r.supervisor_name || `Supervisor ${i + 1}`,
+    student: r.students_done,
+    lab: r.labs_done,
   }))
 }

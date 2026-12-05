@@ -156,7 +156,7 @@ function NamesManager() {
                 {confirm === item.id && (
                   <div role="alert" className="mt-3 rounded-xl bg-rose-50 p-3.5 text-sm text-rose-900 dark:bg-rose-950/50 dark:text-rose-200">
                     <p className="font-semibold">Delete “{item.name}”?</p>
-                    <p className="mt-1">This also deletes every score recorded for them and cannot be undone. To just hide the name, switch it off in the Admin tab instead.</p>
+                    <p className="mt-1">This also deletes every score recorded for them and cannot be undone. To just hide the name, switch it off in the Manage tab instead.</p>
                     <div className="mt-3 flex gap-2">
                       <Button size="sm" loading={busy} onClick={() => remove(item)} className="!bg-rose-600 hover:!bg-rose-500">Yes, delete</Button>
                       <Button size="sm" variant="secondary" onClick={() => setConfirm(null)}>Keep</Button>
