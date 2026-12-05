@@ -1,0 +1,23 @@
+{
+  "name": "sa-ranking",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Student Assistant performance ranking: 1-5 star criteria, supervisor accounts, public leaderboard.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --host"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "vite": "^8.4.1"
+  }
+}
