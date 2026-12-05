@@ -4,8 +4,10 @@
 --
 -- Scoring follows the ITO evaluation sheet: every criterion is scored in POINTS up to its maximum,
 -- and the six criteria add up to 100.  Two evaluations exist:
---   * Best Student Assistant   (evaluations)      one row per supervisor + student + month
---   * Best in Laboratory       (lab_evaluations)  one row per supervisor + laboratory + month
+--   * Best Student Assistant   (evaluations)      one row per supervisor + student + DAY
+--   * Best in Laboratory       (lab_evaluations)  one row per supervisor + laboratory + DAY
+-- Scoring is DAILY: a supervisor scores each person every day (points per criterion, 100 in total) and
+-- the leaderboard shows the running PERCENTAGE (points earned / points possible) over the days.
 
 create extension if not exists pgcrypto;
 
@@ -20,6 +22,25 @@ begin
   end if;
 end $$;
 drop function if exists public.leaderboard(date);
+
+-- Upgrade from MONTHLY to DAILY scoring: the old "period" (first day of a month) becomes "score_date".
+-- Existing monthly scores are kept and simply count as one day each (dated the 1st of their month).
+do $$
+declare t text;
+begin
+  foreach t in array array['evaluations', 'lab_evaluations'] loop
+    if exists (select 1 from information_schema.columns
+               where table_schema = 'public' and table_name = t and column_name = 'period') then
+      execute format('alter table public.%I drop constraint if exists %I', t, t || '_period_check');
+      execute format('alter table public.%I rename column period to score_date', t);
+    end if;
+  end loop;
+end $$;
+-- Return types and parameters changed, so the old versions must go before they are re-created below.
+drop function if exists public.leaderboard(date, date);
+drop function if exists public.lab_leaderboard(date);
+drop function if exists public.lab_leaderboard(date, date);
+drop function if exists public.scoring_progress(date);
 
 -- ---------------------------------------------------------------- tables
 create table if not exists public.profiles (
@@ -50,7 +71,7 @@ create table if not exists public.evaluations (
   id               uuid primary key default gen_random_uuid(),
   student_id       uuid not null references public.students(id) on delete cascade,
   supervisor_id    uuid not null references auth.users(id) on delete restrict,
-  period           date not null check (extract(day from period) = 1),   -- first day of the month
+  score_date       date not null,                                                       -- the day this score is for
   punctuality      numeric(5,2) not null check (punctuality     between 0 and 20),  -- Punctuality and attendance [20]
   monitoring       numeric(5,2) not null check (monitoring      between 0 and 20),  -- Responsibility in monitoring each class [20]
   reporting        numeric(5,2) not null check (reporting       between 0 and 20),  -- Accuracy/timely Computer Room + Lab Status Reports [20]
@@ -60,16 +81,16 @@ create table if not exists public.evaluations (
   comment          text check (comment is null or char_length(comment) <= 300),
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
-  unique (student_id, supervisor_id, period)
+  unique (student_id, supervisor_id, score_date)
 );
-create index if not exists evaluations_period_idx on public.evaluations (period);
+create index if not exists evaluations_date_idx on public.evaluations (score_date);
 
 -- Best in Laboratory
 create table if not exists public.lab_evaluations (
   id                 uuid primary key default gen_random_uuid(),
   laboratory_id      uuid not null references public.laboratories(id) on delete cascade,
   supervisor_id      uuid not null references auth.users(id) on delete restrict,
-  period             date not null check (extract(day from period) = 1),
+  score_date         date not null,                                                       -- the day this score is for
   cleanliness        numeric(5,2) not null check (cleanliness       between 0 and 20),  -- Cleanliness and orderliness [20]
   equipment_condition numeric(5,2) not null check (equipment_condition between 0 and 20), -- Condition/functionality of computers and equipment [20]
   status_report      numeric(5,2) not null check (status_report     between 0 and 20),  -- Laboratory Status Report [20]
@@ -79,9 +100,9 @@ create table if not exists public.lab_evaluations (
   comment            text check (comment is null or char_length(comment) <= 300),
   created_at         timestamptz not null default now(),
   updated_at         timestamptz not null default now(),
-  unique (laboratory_id, supervisor_id, period)
+  unique (laboratory_id, supervisor_id, score_date)
 );
-create index if not exists lab_evaluations_period_idx on public.lab_evaluations (period);
+create index if not exists lab_evaluations_date_idx on public.lab_evaluations (score_date);
 
 -- ---------------------------------------------------------------- helpers
 create or replace function public.current_role_name()
@@ -114,7 +135,7 @@ as $$
 begin
   if new.student_id <> old.student_id
      or new.supervisor_id <> old.supervisor_id
-     or new.period <> old.period then
+     or new.score_date <> old.score_date then
     raise exception 'evaluation keys cannot be changed';
   end if;
   new.updated_at := now();
@@ -134,7 +155,7 @@ as $$
 begin
   if new.laboratory_id <> old.laboratory_id
      or new.supervisor_id <> old.supervisor_id
-     or new.period <> old.period then
+     or new.score_date <> old.score_date then
     raise exception 'evaluation keys cannot be changed';
   end if;
   new.updated_at := now();
@@ -239,8 +260,8 @@ create policy laboratories_delete on public.laboratories for delete to authentic
 
 -- evaluations: supervisors read/write/remove ONLY their own rows (no bias from seeing peers' scores);
 -- admins can read all (to track progress) but cannot rate.
--- New ratings can only be created for the CURRENT month (UTC); a supervisor can go back and
--- correct any month they already rated.
+-- New scores can only be created for TODAY or YESTERDAY (a window of UTC date -2 .. +1, so it holds in
+-- every timezone); a supervisor can go back and correct any day they already scored.
 drop policy if exists evaluations_select on public.evaluations;
 create policy evaluations_select on public.evaluations for select to authenticated
   using (supervisor_id = auth.uid() or public.current_role_name() = 'admin');
@@ -250,7 +271,7 @@ create policy evaluations_insert on public.evaluations for insert to authenticat
   with check (
     supervisor_id = auth.uid()
     and public.current_role_name() = 'supervisor'
-    and period = date_trunc('month', (now() at time zone 'utc'))::date
+    and score_date between ((now() at time zone 'utc')::date - 2) and ((now() at time zone 'utc')::date + 1)
     and exists (select 1 from public.students s where s.id = student_id and s.active)
   );
 
@@ -272,7 +293,7 @@ create policy lab_evaluations_insert on public.lab_evaluations for insert to aut
   with check (
     supervisor_id = auth.uid()
     and public.current_role_name() = 'supervisor'
-    and period = date_trunc('month', (now() at time zone 'utc'))::date
+    and score_date between ((now() at time zone 'utc')::date - 2) and ((now() at time zone 'utc')::date + 1)
     and exists (select 1 from public.laboratories l where l.id = laboratory_id and l.active)
   );
 
@@ -338,45 +359,60 @@ end $$;
 
 -- ---------------------------------------------------------------- public leaderboards
 -- Aggregates only: no comments, no supervisor identities. Callable without logging in.
--- Overall (out of 100) = mean of each supervisor's own total, so every supervisor has equal weight.
-create or replace function public.leaderboard(p_period date default null)
+--
+-- DAILY scoring -> PERCENTAGE. "overall" is a percentage: points earned / points possible over the chosen
+-- days (p_from .. p_to, both optional = all time). With 100 possible per day that is the average daily total.
+-- Example: 15/20 on day 1 and 10/20 on day 2 = 25/40 = 62.5%. Each supervisor's own percentage is worked out
+-- first, then supervisors are averaged, so every supervisor counts equally. "days" = how many different days
+-- have a score.
+drop function if exists public.leaderboard(date, date);
+create or replace function public.leaderboard(p_from date default null, p_to date default null)
 returns table (
-  rank                 bigint,
-  student_id           uuid,
-  full_name            text,
-  overall              numeric,
-  avg_punctuality      numeric,
-  avg_monitoring       numeric,
-  avg_reporting        numeric,
-  avg_equipment        numeric,
-  avg_professionalism  numeric,
-  avg_teamwork         numeric,
-  raters               integer,
-  rater_total          integer
+  rank                     bigint,
+  student_id               uuid,
+  full_name                text,
+  overall                  numeric,
+  avg_punctuality          numeric,
+  avg_monitoring           numeric,
+  avg_reporting            numeric,
+  avg_equipment            numeric,
+  avg_professionalism      numeric,
+  avg_teamwork             numeric,
+  raters                   integer,
+  rater_total              integer,
+  days                     integer
 )
 language sql stable security definer set search_path = ''
 as $$
-  with per_sup as (
-    select e.student_id, e.supervisor_id,
-           avg(e.punctuality)::numeric     as a,
-           avg(e.monitoring)::numeric      as b,
-           avg(e.reporting)::numeric       as c,
-           avg(e.equipment)::numeric       as d,
-           avg(e.professionalism)::numeric as e_,
-           avg(e.teamwork)::numeric        as f
-    from public.evaluations e
-    where (p_period is null or e.period = p_period)
-      and e.punctuality + e.monitoring + e.reporting + e.equipment + e.professionalism + e.teamwork > 0  -- 0 total = not scored
-    group by e.student_id, e.supervisor_id
+  with scored as (
+    select x.*
+    from public.evaluations x
+    where (p_from is null or x.score_date >= p_from)
+      and (p_to is null or x.score_date <= p_to)
+      and x.punctuality + x.monitoring + x.reporting + x.equipment + x.professionalism + x.teamwork > 0                                  -- a day totalling 0 means "not scored"
+  ),
+  per_sup as (
+    select x.student_id, x.supervisor_id,
+           avg(x.punctuality)::numeric as a,
+           avg(x.monitoring)::numeric as b,
+           avg(x.reporting)::numeric as c,
+           avg(x.equipment)::numeric as d,
+           avg(x.professionalism)::numeric as e_,
+           avg(x.teamwork)::numeric as f
+    from scored x
+    group by x.student_id, x.supervisor_id
   ),
   agg as (
     select ps.student_id,
-           avg(ps.a + ps.b + ps.c + ps.d + ps.e_ + ps.f) as overall,
+           avg(ps.a + ps.b + ps.c + ps.d + ps.e_ + ps.f) as overall,   -- % : points earned / 100 possible per day
            avg(ps.a) as a, avg(ps.b) as b, avg(ps.c) as c,
            avg(ps.d) as d, avg(ps.e_) as e_, avg(ps.f) as f,
            count(*)::int as raters
     from per_sup ps
     group by ps.student_id
+  ),
+  span as (
+    select x.student_id, count(distinct x.score_date)::int as d from scored x group by x.student_id
   ),
   total as (
     select count(*)::int as n from public.profiles where role = 'supervisor'
@@ -384,54 +420,69 @@ as $$
   select rank() over (order by round(a.overall, 2) desc, a.raters desc) as rank,
          s.id, s.full_name,
          round(a.overall, 2),
-         round(a.a, 2), round(a.b, 2), round(a.c, 2),
-         round(a.d, 2), round(a.e_, 2), round(a.f, 2),
+         round(a.a, 2),
+         round(a.b, 2),
+         round(a.c, 2),
+         round(a.d, 2),
+         round(a.e_, 2),
+         round(a.f, 2),
          a.raters,
-         (select n from total)
+         (select n from total),
+         sp.d
   from agg a
   join public.students s on s.id = a.student_id and s.active
+  join span sp on sp.student_id = a.student_id
   order by 1, s.full_name;
 $$;
 
-drop function if exists public.lab_leaderboard(date);
-create or replace function public.lab_leaderboard(p_period date default null)
+drop function if exists public.lab_leaderboard(date, date);
+create or replace function public.lab_leaderboard(p_from date default null, p_to date default null)
 returns table (
-  rank                bigint,
-  laboratory_id       uuid,
-  name                text,
-  overall             numeric,
-  avg_cleanliness     numeric,
-  avg_equipment_condition numeric,
-  avg_status_report   numeric,
-  avg_room_report     numeric,
-  avg_issue_reporting numeric,
-  avg_safety          numeric,
-  raters              integer,
-  rater_total         integer
+  rank                     bigint,
+  laboratory_id            uuid,
+  name                     text,
+  overall                  numeric,
+  avg_cleanliness          numeric,
+  avg_equipment_condition  numeric,
+  avg_status_report        numeric,
+  avg_room_report          numeric,
+  avg_issue_reporting      numeric,
+  avg_safety               numeric,
+  raters                   integer,
+  rater_total              integer,
+  days                     integer
 )
 language sql stable security definer set search_path = ''
 as $$
-  with per_sup as (
-    select e.laboratory_id, e.supervisor_id,
-           avg(e.cleanliness)::numeric         as a,
-           avg(e.equipment_condition)::numeric as b,
-           avg(e.status_report)::numeric       as c,
-           avg(e.room_report)::numeric         as d,
-           avg(e.issue_reporting)::numeric     as e_,
-           avg(e.safety)::numeric              as f
-    from public.lab_evaluations e
-    where (p_period is null or e.period = p_period)
-      and e.cleanliness + e.equipment_condition + e.status_report + e.room_report + e.issue_reporting + e.safety > 0  -- 0 total = not scored
-    group by e.laboratory_id, e.supervisor_id
+  with scored as (
+    select x.*
+    from public.lab_evaluations x
+    where (p_from is null or x.score_date >= p_from)
+      and (p_to is null or x.score_date <= p_to)
+      and x.cleanliness + x.equipment_condition + x.status_report + x.room_report + x.issue_reporting + x.safety > 0                                  -- a day totalling 0 means "not scored"
+  ),
+  per_sup as (
+    select x.laboratory_id, x.supervisor_id,
+           avg(x.cleanliness)::numeric as a,
+           avg(x.equipment_condition)::numeric as b,
+           avg(x.status_report)::numeric as c,
+           avg(x.room_report)::numeric as d,
+           avg(x.issue_reporting)::numeric as e_,
+           avg(x.safety)::numeric as f
+    from scored x
+    group by x.laboratory_id, x.supervisor_id
   ),
   agg as (
     select ps.laboratory_id,
-           avg(ps.a + ps.b + ps.c + ps.d + ps.e_ + ps.f) as overall,
+           avg(ps.a + ps.b + ps.c + ps.d + ps.e_ + ps.f) as overall,   -- % : points earned / 100 possible per day
            avg(ps.a) as a, avg(ps.b) as b, avg(ps.c) as c,
            avg(ps.d) as d, avg(ps.e_) as e_, avg(ps.f) as f,
            count(*)::int as raters
     from per_sup ps
     group by ps.laboratory_id
+  ),
+  span as (
+    select x.laboratory_id, count(distinct x.score_date)::int as d from scored x group by x.laboratory_id
   ),
   total as (
     select count(*)::int as n from public.profiles where role = 'supervisor'
@@ -439,26 +490,32 @@ as $$
   select rank() over (order by round(a.overall, 2) desc, a.raters desc) as rank,
          l.id, l.name,
          round(a.overall, 2),
-         round(a.a, 2), round(a.b, 2), round(a.c, 2),
-         round(a.d, 2), round(a.e_, 2), round(a.f, 2),
+         round(a.a, 2),
+         round(a.b, 2),
+         round(a.c, 2),
+         round(a.d, 2),
+         round(a.e_, 2),
+         round(a.f, 2),
          a.raters,
-         (select n from total)
+         (select n from total),
+         sp.d
   from agg a
   join public.laboratories l on l.id = a.laboratory_id and l.active
+  join span sp on sp.laboratory_id = a.laboratory_id
   order by 1, l.name;
 $$;
 
--- Scoring progress for the Manage page: how many students / laboratories each supervisor has scored in a
--- month. Counts only. Scores and remarks stay private to each supervisor (RLS above still applies to the
--- tables), so sharing progress cannot bias anyone. Signed-in supervisors and admins only.
-create or replace function public.scoring_progress(p_period date)
+-- Scoring progress for the Manage page: how many students / laboratories each supervisor scored on a day.
+-- Counts only. Scores and remarks stay private to each supervisor (RLS above still applies to the tables), so
+-- sharing progress cannot bias anyone. Signed-in supervisors and admins only.
+create or replace function public.scoring_progress(p_day date)
 returns table (supervisor_id uuid, supervisor_name text, students_done integer, labs_done integer)
 language sql stable security definer set search_path = ''
 as $$
   select p.id,
          p.full_name,
-         (select count(*)::int from public.evaluations e     where e.supervisor_id = p.id and e.period = p_period),
-         (select count(*)::int from public.lab_evaluations l where l.supervisor_id = p.id and l.period = p_period)
+         (select count(*)::int from public.evaluations e     where e.supervisor_id = p.id and e.score_date = p_day),
+         (select count(*)::int from public.lab_evaluations l where l.supervisor_id = p.id and l.score_date = p_day)
   from public.profiles p
   where p.role = 'supervisor'
     and public.current_role_name() in ('supervisor', 'admin')
@@ -467,10 +524,10 @@ $$;
 revoke all on function public.scoring_progress(date) from public, anon;
 grant execute on function public.scoring_progress(date) to authenticated;
 
-revoke all on function public.leaderboard(date)     from public;
-revoke all on function public.lab_leaderboard(date) from public;
-grant execute on function public.leaderboard(date)     to anon, authenticated;
-grant execute on function public.lab_leaderboard(date) to anon, authenticated;
+revoke all on function public.leaderboard(date, date)     from public;
+revoke all on function public.lab_leaderboard(date, date) from public;
+grant execute on function public.leaderboard(date, date)     to anon, authenticated;
+grant execute on function public.lab_leaderboard(date, date) to anon, authenticated;
 
 -- ---------------------------------------------------------------- after you invite your users
 -- 1) Invite the supervisors + yourself: Dashboard > Authentication > Users > Invite user.

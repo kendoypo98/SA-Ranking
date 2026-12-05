@@ -5,7 +5,7 @@ Supervisors score Student Assistants (SAs) and laboratories using the ITO evalua
 ## Two pages
 - **`/` – Leaderboard** (public, for the student assistants): the ranking only (Student Assistants and Laboratories). No sign-in, no links to anything else.
 - **`/evaluator`** (supervisors and admin; locally `/evaluator.html`): sign in, score, import, settings. Ratings feed the leaderboard through the same Supabase database. Share this link only with supervisors.
-  - **Evaluate**: score students (Best Student Assistant) or laboratories (Best in Laboratory). The month picker lists the current month and every earlier month the supervisor has scored, so they can go back and correct a score. New scores can only be created for the current month.
+  - **Evaluate**: score students (Best Student Assistant) or laboratories (Best in Laboratory) **every day**. Pick the day (arrows or calendar); new scores can be added for today and yesterday, and any earlier day you already scored can be corrected. Each person's card shows your previous score, the form shows "Your previous scores" (with your running average) and a "Last time" hint beside every criterion. You can remove your own score for a day.
   - **Import**: upload the ITO Excel file; names are read from column B of the "Best Student Assistant" and "Best in Laboratory" sheets (nothing is uploaded, it is read in the browser). Names already on the list are skipped. Replace the template's "Laboratory 1-6" placeholders with real names before importing.
   - **Manage**: switch students and laboratories on or off, and see how many each supervisor has scored (counts only, never their scores).
   - **Names**: rename; only the admin can delete (deleting also removes the name's scores).
@@ -19,7 +19,8 @@ Best Student Assistant (100): Punctuality and attendance 20 · Responsibility in
 
 Best in Laboratory (100): Cleanliness and orderliness 20 · Condition and functionality of computers and equipment 20 · Laboratory Status Report 20 · Computer Room Report 20 · Timely reporting of issues, damages or missing items 10 · Safety and security 10.
 
-Each supervisor's score = the sum of their six points. Overall = average of all supervisors' totals (every supervisor counts equally). Ties break by how many supervisors scored. One score per supervisor, item and month; saving again updates it.
+### Daily scoring and the leaderboard percentage
+Supervisors score each person **every day**: points per criterion, 100 in total for that day. The leaderboard shows a **percentage = points earned / points possible** over the days you look at. Example: Day 1 you give Juan 15 out of 20 (75%), Day 2 you give him 10 out of 20 (50%). The leaderboard shows (15 + 10) / (20 + 20) = **62.5%**. Each supervisor's own percentage is worked out first and then supervisors are averaged, so every supervisor counts equally. A day that totals 0 means "not scored" and is ignored. Ties break by how many supervisors scored. The leaderboard can be filtered by month or shown for all time, and each card says how many days it covers.
 
 ## Roles
 - **Supervisor** (3 accounts): can open every page of the evaluator site; scores students and laboratories, imports and renames names, switches names on or off; sees only their own scores.

@@ -7,7 +7,7 @@ export const isValidScore = (value, max) => value !== '' && Number.isFinite(Numb
  * One criterion: type the points (or drag the slider). `value` is a string so half-typed decimals
  * like "12." survive; '' means not scored yet. Scores above the maximum are flagged, like the Excel sheet.
  */
-export default function ScoreInput({ id, label, max, value, onChange }) {
+export default function ScoreInput({ id, label, max, value, onChange, last }) {
   const valid = isValidScore(value, max)
   const bad = value !== '' && !valid
   const t = valid ? tone(Number(value), max) : null
@@ -77,6 +77,19 @@ export default function ScoreInput({ id, label, max, value, onChange }) {
           Full marks
         </button>
       </div>
+      {last && (
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
+          <span>Last time ({last.label}):</span>
+          <button
+            type="button"
+            onClick={() => onChange(String(last.value))}
+            className="rounded-md bg-slate-100 px-1.5 py-0.5 font-bold tabular-nums text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            title="Use this score again"
+          >
+            {last.value} / {max}
+          </button>
+        </p>
+      )}
     </Card>
   )
 }

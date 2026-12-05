@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Calendar, GraduationCap, Monitor, Search, Trophy, X } from 'lucide-react'
 import { KINDS, TOTAL_MAX } from '../criteria.js'
 import { monthOptions } from '../periods.js'
+import { monthRange } from '../scoring.js'
 import { fetchLeaderboard, fetchPulse, onDataChanged, subscribeLive } from '../api.js'
 import { configured } from '../supabase.js'
 import Character from '../Character.jsx'
@@ -63,18 +64,20 @@ function Detail({ kind, r, onClose }) {
           <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Rank {r.rank} · {role(kind)}</p>
             <h2 id="detail-name" className="mt-0.5 text-2xl font-black leading-tight tracking-tight">{r.name}</h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Scored by {r.raters} of {r.raterTotal} supervisors</p>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Scored on {r.days} day{r.days === 1 ? '' : 's'} by {r.raters} of {r.raterTotal} supervisors
+            </p>
           </div>
         </div>
 
         <div className="mt-6 rounded-3xl bg-white p-5 dark:bg-white/5">
           <div className="flex items-end justify-between gap-3">
-            <p className="text-sm font-semibold text-slate-600 dark:text-slate-400">Overall score</p>
+            <p className="text-sm font-semibold text-slate-600 dark:text-slate-400">Overall score <span className="font-normal">(points earned ÷ points possible)</span></p>
             <p className={cx('text-4xl font-black leading-none tabular-nums', t.text)}>
-              {fmt(r.overall)}<span className="ml-1 text-base font-bold text-slate-400">/ {TOTAL_MAX}</span>
+              {fmt(r.overall)}<span className="ml-0.5 text-2xl font-extrabold">%</span>
             </p>
           </div>
-          <Bar value={r.overall} max={TOTAL_MAX} barClass={t.bar} label={`Overall ${fmt(r.overall)} out of ${TOTAL_MAX}`} className="mt-3 h-3" />
+          <Bar value={r.overall} max={TOTAL_MAX} barClass={t.bar} label={`Overall ${fmt(r.overall)} percent`} className="mt-3 h-3" />
         </div>
 
         <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
@@ -217,7 +220,7 @@ function Champion({ kind, top, onOpen }) {
       <span className="relative mt-3 -rotate-2 animate-wiggle overflow-hidden rounded-full bg-emerald-200 px-5 py-2 text-sm font-bold tabular-nums text-emerald-950 shadow-lg shadow-emerald-300/20">
         <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1/3 -skew-x-12 animate-sheen bg-gradient-to-r from-transparent via-white/90 to-transparent blur-[1px]" />
         <span className="relative">
-          {Math.abs(score - top.overall) < 0.05 ? fmt(top.overall) : score.toFixed(1)} / {TOTAL_MAX} points
+          {Math.abs(score - top.overall) < 0.05 ? fmt(top.overall) : score.toFixed(1)}%
         </span>
       </span>
     </button>
@@ -272,7 +275,7 @@ export function Panel({ kind, rows, loading, onOpen }) {
               <Portrait kind={kind} name={r.name} className="size-11" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[15px] font-semibold">{r.name}</span>
-                <span className={cx('text-xs', i === 0 ? 'text-neutral-500' : 'text-neutral-400')}>{fmt(r.overall)} points</span>
+                <span className={cx('text-xs', i === 0 ? 'text-neutral-500' : 'text-neutral-400')}>{fmt(r.overall)}% · {r.days} day{r.days === 1 ? '' : 's'}</span>
               </span>
               <span className={cx('grid size-8 shrink-0 place-items-center rounded-full text-sm font-extrabold text-neutral-900', RANK_DOT[i % RANK_DOT.length])} aria-label={`Rank ${r.rank}`}>
                 {r.rank}
@@ -304,7 +307,7 @@ export default function Leaderboard() {
       const mine = ++seq.current
       if (!silent) setState({ status: 'loading', rows: [], error: '' })
       try {
-        const rows = await fetchLeaderboard(kind, period)
+        const rows = await fetchLeaderboard(kind, monthRange(period))
         if (mine !== seq.current) return
         setState({ status: 'ready', rows, error: '' })
         setPulse({ ok: true, at: new Date() })
@@ -380,7 +383,7 @@ export default function Leaderboard() {
             </h1>
             <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
               {kind.title} · {label}
-              {rows.length > 0 && <> · {rows.length} ranked · average {fmt(avg)} / {TOTAL_MAX}</>}
+              {rows.length > 0 && <> · {rows.length} ranked · average {fmt(avg)}%</>}
             </p>
             {pulse.at && (
               <p className="mt-1 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400" role="status">
@@ -446,12 +449,12 @@ export default function Leaderboard() {
                       role={role(kind)}
                       art={kind.id === 'lab' ? 'lab' : 'person'}
                       topValue={String(r.rank).padStart(2, '0')}
-                      topLabel="Rank"
+                      topLabel={`Rank · ${r.days} day${r.days === 1 ? '' : 's'} scored`}
                       pct={(r.overall / TOTAL_MAX) * 100}
                       tint={MEDAL_STRIP[r.rank - 1]}
                       champion={r.rank === 1}
                       badge={r.rank === 1 ? <Crown3D className="absolute right-[calc(25%-1.35rem)] top-3 z-10 h-8 w-11 rotate-3 animate-crown drop-shadow" /> : null}
-                      stripText={`${fmt(r.overall)} / ${TOTAL_MAX}`}
+                      stripText={`${fmt(r.overall)}%`}
                       hint="Details"
                       onClick={() => setOpen(r)}
                     />

@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Calendar, Check, ChevronRight, ClipboardList, GraduationCap, Lock, Monitor, Search, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, ClipboardList, GraduationCap, History, Monitor, Search, Trash2 } from 'lucide-react'
 import { COMMENT_MAX, KINDS, TOTAL_MAX, bandOf, totalOf } from '../criteria.js'
-import { currentPeriod, periodLabel } from '../periods.js'
-import { listEntities, listMyEvaluations, myPeriods, removeEvaluation, saveEvaluation } from '../api.js'
+import { addDays, dayLabel, isoDay, newestFirst, previousBefore, summarize } from '../scoring.js'
+import { listEntities, listMyEvaluations, listMyHistory, removeEvaluation, saveEvaluation } from '../api.js'
 import { toast } from '../toast.js'
-import { Avatar, Button, Card, EmptyState, Notice, PageHeader, Pager, Segmented, Select, SortSelect, cx, inputCls, tone, usePaging } from '../ui.jsx'
+import { Avatar, Bar, Button, Card, DateField, EmptyState, Notice, PageHeader, Pager, Segmented, SortSelect, cx, inputCls, tone, usePaging } from '../ui.jsx'
 import PeerCard from '../PeerCard.jsx'
 import ScoreInput, { isValidScore } from './ScoreInput.jsx'
 
 const blank = (kind) => Object.fromEntries(kind.criteria.map((c) => [c.key, '']))
 const fmt = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0$/, ''))
+const short = (iso) => dayLabel(iso, { month: 'short', day: 'numeric' })
+const HISTORY_DAYS = 120 // how far back "previous scores" reach
 const FILTERS = [['all', 'All'], ['todo', 'To score'], ['done', 'Scored']]
 const SORTS = [
   ['name-asc', 'Name A–Z'],
@@ -21,12 +23,13 @@ const SORTS = [
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
 
 export default function EvaluateForm({ profile }) {
-  const current = useMemo(currentPeriod, [])
+  const today = useMemo(() => isoDay(), [])
+  const yesterday = addDays(today, -1)
   const [kind, setKind] = useState(KINDS.student)
-  const [period, setPeriod] = useState(current.value)
-  const [rated, setRated] = useState([]) // earlier months this supervisor has scores in
+  const [day, setDay] = useState(today)
   const [entities, setEntities] = useState([])
-  const [mine, setMine] = useState({}) // my saved evaluations by entity id
+  const [mine, setMine] = useState({}) // my scores for the chosen DAY, by person / laboratory id
+  const [history, setHistory] = useState({}) // all my earlier scores, by id (newest first)
   const [load, setLoad] = useState({ state: 'loading' })
   const [selected, setSelected] = useState(null)
   const [scores, setScores] = useState(blank(KINDS.student))
@@ -38,38 +41,36 @@ export default function EvaluateForm({ profile }) {
   const [sort, setSort] = useState('name-asc')
   const [confirmRemove, setConfirmRemove] = useState(false)
 
-  // Months to go back to: the current one, plus every month this supervisor has already scored.
-  useEffect(() => {
-    myPeriods().then(setRated).catch(() => {})
-  }, [])
-  const monthOptions = useMemo(
-    () => [...new Set([current.value, ...rated])].sort().reverse().map((value) => ({ value, label: periodLabel(value) })),
-    [current, rated],
+  const refreshHistory = useCallback(
+    () => listMyHistory(kind, addDays(today, -HISTORY_DAYS)).then(setHistory).catch(() => {}),
+    [kind, today],
   )
 
   useEffect(() => {
     let cancelled = false
     setLoad({ state: 'loading' })
     setSelected(null)
-    Promise.all([listEntities(kind, { activeOnly: true }), listMyEvaluations(kind, period)])
-      .then(([list, m]) => {
+    Promise.all([listEntities(kind, { activeOnly: true }), listMyEvaluations(kind, day), listMyHistory(kind, addDays(today, -HISTORY_DAYS))])
+      .then(([list, m, h]) => {
         if (cancelled) return
         setEntities(list)
         setMine(m)
+        setHistory(h)
         setLoad({ state: 'ready' })
       })
       .catch((e) => !cancelled && setLoad({ state: 'error', message: e.message }))
     return () => {
       cancelled = true
     }
-  }, [kind, period])
+  }, [kind, day, today])
 
-  // New scores can only be created for the current month; earlier months can be reviewed and corrected.
-  const canCreate = period === current.value
-  const monthLabel = periodLabel(period)
+  // New scores: today or yesterday only (the database enforces the same window). Older days can be corrected.
+  const canCreate = day >= yesterday && day <= today
+  const dayName = day === today ? 'Today' : day === yesterday ? 'Yesterday' : dayLabel(day)
   const done = entities.filter((s) => mine[s.id]).length
   const pct = entities.length ? Math.round((done / entities.length) * 100) : 0
 
+  const entriesOf = (id) => (history[id] ?? []).map((e) => ({ ...e, total: totalOf(kind, e) }))
   const scored = kind.criteria.filter((c) => isValidScore(scores[c.key], c.max)).length
   const complete = scored === kind.criteria.length
   const total = totalOf(kind, scores)
@@ -90,9 +91,10 @@ export default function EvaluateForm({ profile }) {
     setSaving(true)
     setFormError(null)
     try {
-      const row = await saveEvaluation({ kind, entityId: selected.id, period, scores, comment })
+      const row = await saveEvaluation({ kind, entityId: selected.id, day, scores, comment })
       setMine((m) => ({ ...m, [selected.id]: row }))
-      toast('ok', `Saved ${selected.name}: ${fmt(total)} / ${TOTAL_MAX}.`)
+      refreshHistory()
+      toast('ok', `Saved ${selected.name}: ${fmt(total)} / ${TOTAL_MAX} for ${dayName.toLowerCase()}.`)
       setSelected(null)
       window.scrollTo({ top: 0 })
     } catch (err) {
@@ -120,9 +122,9 @@ export default function EvaluateForm({ profile }) {
     }[sort]
     return list.sort(cmp)
   }, [entities, mine, kind, q, filter, sort])
-  const paging = usePaging(visible, `${kind.id}|${period}|${q}|${filter}|${sort}`)
+  const paging = usePaging(visible, `${kind.id}|${day}|${q}|${filter}|${sort}`)
 
-  // Two taps: the first arms the button, the second removes only THIS supervisor's score for the month.
+  // Two taps: the first arms the button, the second removes only THIS supervisor's score for the day.
   async function remove() {
     if (!confirmRemove) {
       setConfirmRemove(true)
@@ -131,13 +133,14 @@ export default function EvaluateForm({ profile }) {
     }
     setSaving(true)
     try {
-      await removeEvaluation({ kind, entityId: selected.id, period })
+      await removeEvaluation({ kind, entityId: selected.id, day })
       setMine((m) => {
         const next = { ...m }
         delete next[selected.id]
         return next
       })
-      toast('ok', `Removed your score for ${selected.name}.`)
+      refreshHistory()
+      toast('ok', `Removed your score for ${selected.name} on ${dayName.toLowerCase()}.`)
       setSelected(null)
       window.scrollTo({ top: 0 })
     } catch (err) {
@@ -151,6 +154,9 @@ export default function EvaluateForm({ profile }) {
   /* ---------- scoring form ---------- */
   if (selected) {
     const t = tone(total)
+    const entries = entriesOf(selected.id)
+    const prev = previousBefore(entries, day) // what I gave last time, before this day
+    const mineAvg = summarize(entries.map((e) => e.total))
     return (
       <form onSubmit={submit} className="pb-28 sm:pb-24">
         <button
@@ -172,10 +178,36 @@ export default function EvaluateForm({ profile }) {
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-xl font-extrabold tracking-tight sm:text-2xl">{selected.name}</h1>
             <p className="text-sm text-slate-600 dark:text-slate-400">
-              {kind.title} · {monthLabel} · {mine[selected.id] ? 'Updating your earlier score' : 'New score'}
+              {kind.title} · {dayLabel(day)} · {mine[selected.id] ? 'Updating your score for this day' : 'New score'}
             </p>
           </div>
         </Card>
+
+        {entries.length > 0 && (
+          <Card className="mb-5 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-[15px] font-bold sm:text-base">
+                <History className="size-4 text-indigo-500" aria-hidden="true" /> Your previous scores
+              </h2>
+              <p className="text-sm font-semibold text-slate-600 dark:text-slate-400">
+                Average <span className={cx('tabular-nums', tone(mineAvg.percent).text)}>{fmt(mineAvg.percent)}%</span> over {mineAvg.days} day{mineAvg.days === 1 ? '' : 's'}
+              </p>
+            </div>
+            <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+              {newestFirst(entries).slice(0, 8).map((e) => (
+                <li key={e.date} className={cx('flex items-center gap-3 py-2.5 text-sm', e.date === day && 'font-semibold')}>
+                  <span className="w-28 shrink-0 text-slate-700 dark:text-slate-300">
+                    {dayLabel(e.date, { weekday: 'short', month: 'short', day: 'numeric' })}
+                  </span>
+                  <Bar value={e.total} max={TOTAL_MAX} barClass={tone(e.total).bar} label={`${dayLabel(e.date)}: ${fmt(e.total)} out of ${TOTAL_MAX}`} className="flex-1" />
+                  <span className={cx('w-16 shrink-0 text-right font-bold tabular-nums', tone(e.total).text)}>{fmt(e.total)}%</span>
+                  {e.date === day && <span className="hidden rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-700 sm:inline dark:bg-indigo-950 dark:text-indigo-300">this day</span>}
+                </li>
+              ))}
+            </ul>
+            {entries.length > 8 && <p className="mt-2 text-xs text-slate-500">Showing the latest 8 of {entries.length} days.</p>}
+          </Card>
+        )}
 
         <div className="space-y-4">
           {kind.criteria.map((c) => (
@@ -186,6 +218,7 @@ export default function EvaluateForm({ profile }) {
               max={c.max}
               value={scores[c.key]}
               onChange={(v) => setScores((s) => ({ ...s, [c.key]: v }))}
+              last={prev ? { value: Number(prev[c.key]), label: short(prev.date) } : undefined}
             />
           ))}
 
@@ -249,12 +282,30 @@ export default function EvaluateForm({ profile }) {
   /* ---------- list ---------- */
   return (
     <div>
-      <PageHeader title={`Hello${profile?.full_name ? `, ${profile.full_name}` : ''}`} subtitle={kind.title}>
-        <Select label="Month" icon={Calendar} value={period} onChange={(e) => setPeriod(e.target.value)} className="w-full sm:w-56">
-          {monthOptions.map((m) => (
-            <option key={m.value} value={m.value}>{m.label}{m.value === current.value ? ' (current)' : ''}</option>
-          ))}
-        </Select>
+      <PageHeader title={`Hello${profile?.full_name ? `, ${profile.full_name}` : ''}`} subtitle={`${kind.title} · scored every day`}>
+        <div className="flex w-full items-center gap-1.5 sm:w-auto">
+          <button
+            type="button"
+            onClick={() => setDay(addDays(day, -1))}
+            aria-label="Previous day"
+            className="grid size-11 shrink-0 place-items-center rounded-full bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/20"
+          >
+            <ChevronLeft className="size-5" />
+          </button>
+          <DateField label="Day to score" value={day} max={today} onChange={setDay} className="min-w-0 flex-1 sm:w-48 sm:flex-none" />
+          <button
+            type="button"
+            onClick={() => setDay(addDays(day, 1))}
+            disabled={day >= today}
+            aria-label="Next day"
+            className="grid size-11 shrink-0 place-items-center rounded-full bg-black/5 hover:bg-black/10 disabled:opacity-40 dark:bg-white/10 dark:hover:bg-white/20"
+          >
+            <ChevronRight className="size-5" />
+          </button>
+          {day !== today && (
+            <Button variant="secondary" size="sm" onClick={() => setDay(today)}>Today</Button>
+          )}
+        </div>
       </PageHeader>
 
       <Segmented
@@ -288,7 +339,7 @@ export default function EvaluateForm({ profile }) {
           <Card className="mb-5 p-4 sm:p-5">
             <div className="flex items-end justify-between gap-4">
               <div>
-                <p className="text-sm font-semibold text-slate-600 dark:text-slate-400">{monthLabel} progress</p>
+                <p className="text-sm font-semibold text-slate-600 dark:text-slate-400">{dayName} · {dayLabel(day)}</p>
                 <p className="text-2xl font-extrabold tabular-nums">
                   {done} <span className="text-base font-semibold text-slate-500">of {entities.length} scored</span>
                 </p>
@@ -300,7 +351,12 @@ export default function EvaluateForm({ profile }) {
             </div>
             {done === entities.length && (
               <p className="mt-3 flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
-                <Check className="size-4" aria-hidden="true" /> All done for {monthLabel}. Tap one to edit its score.
+                <Check className="size-4" aria-hidden="true" /> All done for {dayName.toLowerCase()}. Tap one to edit its score.
+              </p>
+            )}
+            {!canCreate && (
+              <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">
+                New scores can only be added for today and yesterday. You can still correct scores you already gave on this day.
               </p>
             )}
           </Card>
@@ -309,7 +365,7 @@ export default function EvaluateForm({ profile }) {
             <label className="relative block flex-1">
               <span className="sr-only">Search</span>
               <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
-              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${kind.plural}`} className='min-h-12 w-full rounded-full border-0 bg-black/[0.06] pl-11 pr-4 placeholder:text-slate-500 focus:bg-white focus:ring-2 focus:ring-neutral-900 dark:bg-white/10 dark:focus:bg-white/15 dark:focus:ring-white' />
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${kind.plural}`} className="min-h-12 w-full rounded-full border-0 bg-black/[0.06] pl-11 pr-4 placeholder:text-slate-500 focus:bg-white focus:ring-2 focus:ring-neutral-900 dark:bg-white/10 dark:focus:bg-white/15 dark:focus:ring-white" />
             </label>
             <Segmented label="Filter" value={filter} onChange={setFilter} options={FILTERS.map(([value, label]) => ({ value, label }))} />
             <SortSelect value={sort} onChange={setSort} options={SORTS} className="w-full sm:w-48" />
@@ -321,21 +377,32 @@ export default function EvaluateForm({ profile }) {
             <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {paging.pageItems.map((s, i) => {
                 const ev = mine[s.id]
-                const locked = !ev && !canCreate // earlier months only allow correcting what was already scored
+                const locked = !ev && !canCreate // days outside the window only allow correcting what was already scored
                 const evTotal = ev ? totalOf(kind, ev) : 0
+                const entries = entriesOf(s.id)
+                const prev = previousBefore(entries, day) // the last score I gave before this day
+                const avg = summarize(entries.map((e) => e.total))
                 return (
                   <li key={s.id}>
                     <PeerCard
                       index={i}
                       name={s.name}
-                      role={kind.id === 'lab' ? 'Laboratory' : 'Student Assistant'}
+                      role={prev ? `Previous (${short(prev.date)}): ${fmt(prev.total)} / ${TOTAL_MAX}` : kind.id === 'lab' ? 'Laboratory' : 'Student Assistant'}
                       art={kind.id === 'lab' ? 'lab' : 'person'}
                       topValue={ev ? fmt(evTotal) : '–'}
-                      topLabel={ev ? 'Your score' : locked ? 'Closed' : 'To score'}
-                      pct={evTotal}
+                      topLabel={ev ? 'Scored' : locked ? 'Closed' : 'To score'}
+                      pct={ev ? evTotal : avg.percent}
                       tint={ev ? 'bg-emerald-200 dark:bg-emerald-500/40' : undefined}
-                      stripText={ev ? `Scored · ${fmt(evTotal)} / ${TOTAL_MAX}` : locked ? `Not scored in ${monthLabel}` : 'Tap to score'}
-                      hint={ev ? 'Edit' : locked ? 'Locked' : 'Score'}
+                      stripText={
+                        ev
+                          ? `${fmt(evTotal)} / ${TOTAL_MAX}`
+                          : avg.days
+                            ? `Average ${fmt(avg.percent)}% · ${avg.days} day${avg.days === 1 ? '' : 's'}`
+                            : locked
+                              ? `Not scored on ${short(day)}`
+                              : 'Tap to score'
+                      }
+                      hint={ev ? 'Edit' : locked ? 'Closed' : 'Score'}
                       disabled={locked}
                       onClick={() => open(s)}
                     />

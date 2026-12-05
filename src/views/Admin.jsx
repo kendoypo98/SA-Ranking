@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Calendar, GraduationCap, Monitor, UserCheck, Users } from 'lucide-react'
+import { GraduationCap, Monitor, UserCheck, Users } from 'lucide-react'
 import { KIND_LIST, KINDS } from '../criteria.js'
-import { monthOptions } from '../periods.js'
+import { dayLabel, isoDay } from '../scoring.js'
 import { listEntities, ratingProgress, setEntityActive } from '../api.js'
 import { toast } from '../toast.js'
-import { Avatar, Bar, Card, Notice, PageHeader, Segmented, Select, StatTile, cx } from '../ui.jsx'
+import { Avatar, Bar, Card, DateField, Notice, PageHeader, Segmented, StatTile, cx } from '../ui.jsx'
 import Gate from './Gate.jsx'
 
 function Switch({ checked, onChange, label }) {
@@ -23,23 +23,23 @@ function Switch({ checked, onChange, label }) {
 }
 
 function Manager() {
-  const months = useMemo(() => monthOptions(12), [])
+  const today = useMemo(() => isoDay(), [])
   const [kind, setKind] = useState(KINDS.student)
-  const [period, setPeriod] = useState(months[0].value)
+  const [day, setDay] = useState(today)
   const [lists, setLists] = useState(null) // { student: [...], lab: [...] }
   const [progress, setProgress] = useState(null) // [{ id, name, student, lab }]
   const [error, setError] = useState(null)
 
   const refresh = useCallback(async () => {
     try {
-      const [student, lab, p] = await Promise.all([...KIND_LIST.map((k) => listEntities(k)), ratingProgress(period)])
+      const [student, lab, p] = await Promise.all([...KIND_LIST.map((k) => listEntities(k)), ratingProgress(day)])
       setLists({ student, lab })
       setProgress(p)
       setError(null)
     } catch (e) {
       setError(e.message)
     }
-  }, [period])
+  }, [day])
 
   useEffect(() => {
     refresh()
@@ -114,13 +114,9 @@ function Manager() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 id="progress-h" className="text-lg font-bold">Scoring progress</h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400">How many each supervisor has scored. Scores themselves stay private.</p>
+            <p className="text-sm text-slate-600 dark:text-slate-400">How many each supervisor scored on {dayLabel(day)}. Scores themselves stay private.</p>
           </div>
-          <Select label="Month" icon={Calendar} value={period} onChange={(e) => setPeriod(e.target.value)} className="w-full sm:w-52">
-            {months.map((m) => (
-              <option key={m.value} value={m.value}>{m.label}</option>
-            ))}
-          </Select>
+          <DateField label="Day" value={day} max={today} onChange={setDay} className="w-full sm:w-52" />
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           {!progress && [0, 1].map((i) => <div key={i} className="skeleton h-32" />)}

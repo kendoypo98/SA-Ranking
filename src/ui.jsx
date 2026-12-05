@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { AlertCircle, ArrowUpDown, CheckCircle2, ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react'
+import { AlertCircle, ArrowUpDown, Calendar, CheckCircle2, ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react'
 import { dismissToast, getToasts, subscribeToasts } from './toast.js'
 import Character, { traits } from './Character.jsx'
 
@@ -115,6 +115,24 @@ export function Select({ label, icon: Icon, className, children, ...rest }) {
       <svg className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" viewBox="0 0 20 20" fill="none" aria-hidden="true">
         <path d="M5 7.5l5 5 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
+    </label>
+  )
+}
+
+/** A day picker (native calendar) styled like the other selects. `max` stops people picking future days. */
+export function DateField({ label, value, onChange, max, min, className }) {
+  return (
+    <label className={cx('relative block', className)}>
+      <span className="sr-only">{label}</span>
+      <Calendar className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+      <input
+        type="date"
+        value={value}
+        min={min}
+        max={max}
+        onChange={(e) => e.target.value && onChange(e.target.value)}
+        className={cx(inputCls, 'pl-9 font-medium')}
+      />
     </label>
   )
 }

@@ -20,8 +20,9 @@ export const cleanName = (s) => String(s ?? '').trim().replace(/\s+/g, ' ')
 const nameKey = (s) => cleanName(s).toLowerCase()
 
 // ---------- public ----------
-export async function fetchLeaderboard(kind, period) {
-  const { data, error } = await supabase.rpc(kind.rpc, { p_period: period || null })
+/** `range` = { from, to } as YYYY-MM-DD (either may be null = open ended; both null = all time). */
+export async function fetchLeaderboard(kind, range = {}) {
+  const { data, error } = await supabase.rpc(kind.rpc, { p_from: range.from || null, p_to: range.to || null })
   if (error) fail(error, 'Could not load the leaderboard. Please try again.')
   // rankRows drops zero totals ("not scored") and recomputes ranks, so the board is right even while the
   // database function is older than the app.
@@ -34,6 +35,7 @@ export async function fetchLeaderboard(kind, period) {
       scores: Object.fromEntries(kind.criteria.map((c) => [c.key, Number(r[`avg_${c.key}`])])),
       raters: Number(r.raters),
       raterTotal: Number(r.rater_total),
+      days: Number(r.days ?? 0),
     })),
   )
 }
@@ -114,31 +116,41 @@ export async function setEntityActive(kind, id, active) {
 }
 
 // ---------- supervisors ----------
-export async function listMyEvaluations(kind, period) {
+const evalColumns = (kind) => [kind.fk, 'score_date', 'comment', ...kind.criteria.map((c) => c.key)].join(',')
+
+/** This supervisor's scores for one DAY, keyed by person / laboratory. */
+export async function listMyEvaluations(kind, day) {
   const uid = getAuth().session?.user.id
-  const cols = [kind.fk, 'comment', ...kind.criteria.map((c) => c.key)].join(',')
-  const { data, error } = await supabase.from(kind.evalTable).select(cols).eq('supervisor_id', uid).eq('period', period)
-  if (error) fail(error, 'Could not load your ratings.')
+  const { data, error } = await supabase.from(kind.evalTable).select(evalColumns(kind)).eq('supervisor_id', uid).eq('score_date', day)
+  if (error) fail(error, 'Could not load your scores.')
   return Object.fromEntries(data.map((r) => [r[kind.fk], r]))
 }
 
-/** Every month this supervisor has rated something in (either evaluation), newest first. */
-export async function myPeriods() {
+/**
+ * This supervisor's earlier scores (newest first per person), so they can see what they gave before.
+ * Only their own rows come back (row level security), limited to `sinceDay` onward to keep it small.
+ */
+export async function listMyHistory(kind, sinceDay) {
   const uid = getAuth().session?.user.id
-  const [a, b] = await Promise.all([
-    supabase.from('evaluations').select('period').eq('supervisor_id', uid),
-    supabase.from('lab_evaluations').select('period').eq('supervisor_id', uid),
-  ])
-  if (a.error || b.error) fail(a.error || b.error, 'Could not load your earlier months.')
-  return [...new Set([...a.data, ...b.data].map((r) => r.period))].sort().reverse()
+  const { data, error } = await supabase
+    .from(kind.evalTable)
+    .select(evalColumns(kind))
+    .eq('supervisor_id', uid)
+    .gte('score_date', sinceDay)
+    .order('score_date', { ascending: false })
+    .limit(5000)
+  if (error) fail(error, 'Could not load your earlier scores.')
+  const byEntity = {}
+  for (const r of data) (byEntity[r[kind.fk]] ??= []).push({ ...r, date: r.score_date })
+  return byEntity
 }
 
-export async function saveEvaluation({ kind, entityId, period, scores, comment }) {
+export async function saveEvaluation({ kind, entityId, day, scores, comment }) {
   const uid = getAuth().session?.user.id
   const row = {
     [kind.fk]: entityId,
     supervisor_id: uid,
-    period,
+    score_date: day,
     comment: comment.trim().slice(0, COMMENT_MAX) || null,
   }
   for (const c of kind.criteria) {
@@ -148,24 +160,24 @@ export async function saveEvaluation({ kind, entityId, period, scores, comment }
     }
     row[c.key] = Math.round(v * 100) / 100
   }
-  const { error } = await supabase.from(kind.evalTable).upsert(row, { onConflict: `${kind.fk},supervisor_id,period` })
+  const { error } = await supabase.from(kind.evalTable).upsert(row, { onConflict: `${kind.fk},supervisor_id,score_date` })
   if (error) fail(error, 'Could not save. Check your connection and try again.')
   emitChanged()
   return row
 }
 
-/** Removes this supervisor's own score for one person / laboratory in a month. Others' scores are untouched. */
-export async function removeEvaluation({ kind, entityId, period }) {
+/** Removes this supervisor's own score for one person / laboratory on one day. Others' scores are untouched. */
+export async function removeEvaluation({ kind, entityId, day }) {
   const uid = getAuth().session?.user.id
-  const { error } = await supabase.from(kind.evalTable).delete().eq(kind.fk, entityId).eq('supervisor_id', uid).eq('period', period)
+  const { error } = await supabase.from(kind.evalTable).delete().eq(kind.fk, entityId).eq('supervisor_id', uid).eq('score_date', day)
   if (error) fail(error, 'Could not remove the score. Please try again.')
   emitChanged()
 }
 
 // ---------- progress (Manage page) ----------
-/** Per supervisor: how many students and laboratories they scored in `period`. Counts only, never scores. */
-export async function ratingProgress(period) {
-  const { data, error } = await supabase.rpc('scoring_progress', { p_period: period })
+/** Per supervisor: how many students and laboratories they scored on `day`. Counts only, never scores. */
+export async function ratingProgress(day) {
+  const { data, error } = await supabase.rpc('scoring_progress', { p_day: day })
   if (error) fail(error, 'Could not load progress.')
   return (data ?? []).map((r, i) => ({
     id: r.supervisor_id,

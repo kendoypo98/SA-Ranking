@@ -1,4 +1,4 @@
-// Rating periods are calendar months, stored as the first day of the month ("YYYY-MM-01").
+// Month helpers for the leaderboard's period filter (scores themselves are daily, see scoring.js).
 // Months are UTC so they always match the database's own "current month" (see schema.sql),
 // whatever timezone the browser is in.
 const pad = (n) => String(n).padStart(2, '0')
@@ -24,5 +24,3 @@ export function monthOptions(count = 12) {
   return out
 }
 
-/** The only month new ratings can be created for: the current one. */
-export const currentPeriod = () => monthOptions(1)[0]
