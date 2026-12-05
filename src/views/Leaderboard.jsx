@@ -215,7 +215,7 @@ function Champion({ kind, top, onOpen }) {
       </span>
       <span className="mt-9 text-2xl font-bold leading-tight tracking-tight">{top.name}</span>
       <span className="relative mt-3 -rotate-2 animate-wiggle overflow-hidden rounded-full bg-emerald-200 px-5 py-2 text-sm font-bold tabular-nums text-emerald-950 shadow-lg shadow-emerald-300/20">
-        <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1/4 -skew-x-12 animate-sheen bg-white/60" />
+        <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1/3 -skew-x-12 animate-sheen bg-gradient-to-r from-transparent via-white/90 to-transparent blur-[1px]" />
         <span className="relative">
           {Math.abs(score - top.overall) < 0.05 ? fmt(top.overall) : score.toFixed(1)} / {TOTAL_MAX} points
         </span>
