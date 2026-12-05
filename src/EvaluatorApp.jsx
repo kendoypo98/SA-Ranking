@@ -1,5 +1,7 @@
 import { ClipboardCheck, FileUp, KeyRound, Settings as SettingsIcon, ShieldCheck, UserPlus, Users } from 'lucide-react'
+import { useEffect } from 'react'
 import { useAuth, useRoute } from './hooks.js'
+import { startActivity, stopActivity } from './activity.js'
 import Shell from './Shell.jsx'
 import AuthLayout from './AuthLayout.jsx'
 import Evaluate from './views/Evaluate.jsx'
@@ -26,6 +28,13 @@ const VIEWS = { evaluate: Evaluate, import: Import, names: Names, admin: Admin, 
 export default function EvaluatorApp() {
   const route = useRoute(TABS.map((t) => t.id), 'evaluate')
   const auth = useAuth()
+  const userId = auth.session?.user.id
+  // Live feed + notifications for the signed-in evaluator (stops on sign-out).
+  useEffect(() => {
+    if (!userId) return
+    startActivity(userId)
+    return stopActivity
+  }, [userId])
 
   if (configured && auth.ready && (!auth.session || auth.recovery)) {
     return <AuthLayout>{auth.session ? <NewPassword /> : <Login />}</AuthLayout>

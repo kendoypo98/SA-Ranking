@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { GraduationCap, Monitor, UserCheck, Users } from 'lucide-react'
+import { GraduationCap, Monitor, Users } from 'lucide-react'
 import { KIND_LIST, KINDS } from '../criteria.js'
-import { dayLabel, isoDay } from '../scoring.js'
-import { listEntities, ratingProgress, setEntityActive } from '../api.js'
+import { listEntities, setEntityActive } from '../api.js'
 import { toast } from '../toast.js'
-import { Avatar, Bar, Card, DateField, Notice, PageHeader, Segmented, StatTile, cx } from '../ui.jsx'
+import { Avatar, Card, Notice, PageHeader, Segmented, StatTile, cx } from '../ui.jsx'
 import Gate from './Gate.jsx'
 
 function Switch({ checked, onChange, label }) {
@@ -23,23 +22,19 @@ function Switch({ checked, onChange, label }) {
 }
 
 function Manager() {
-  const today = useMemo(() => isoDay(), [])
   const [kind, setKind] = useState(KINDS.student)
-  const [day, setDay] = useState(today)
   const [lists, setLists] = useState(null) // { student: [...], lab: [...] }
-  const [progress, setProgress] = useState(null) // [{ id, name, student, lab }]
   const [error, setError] = useState(null)
 
   const refresh = useCallback(async () => {
     try {
-      const [student, lab, p] = await Promise.all([...KIND_LIST.map((k) => listEntities(k)), ratingProgress(day)])
+      const [student, lab] = await Promise.all(KIND_LIST.map((k) => listEntities(k)))
       setLists({ student, lab })
-      setProgress(p)
       setError(null)
     } catch (e) {
       setError(e.message)
     }
-  }, [day])
+  }, [])
 
   useEffect(() => {
     refresh()
@@ -61,11 +56,10 @@ function Manager() {
   return (
     <div className="space-y-10">
       <section>
-        <PageHeader title="Manage" subtitle="Control who appears on the lists and track scoring progress." />
-        <div className="mb-6 grid gap-3 sm:grid-cols-3">
+        <PageHeader title="Manage" subtitle="Control who appears on the lists. Scoring progress now lives on the Evaluate dashboard." />
+        <div className="mb-6 grid gap-3 sm:grid-cols-2">
           <StatTile icon={Users} label="Active students" value={active('student')} loading={!lists} />
           <StatTile icon={Monitor} label="Active laboratories" value={active('lab')} loading={!lists} />
-          <StatTile icon={UserCheck} label="Supervisors" value={progress?.length ?? 0} loading={!progress} />
         </div>
 
         {error && <div className="mb-4"><Notice>{error}</Notice></div>}
@@ -108,42 +102,6 @@ function Manager() {
             {items?.length === 0 && <li className="py-8 text-center text-sm text-slate-500">Nothing here yet. Use the Import tab to add some.</li>}
           </ul>
         </Card>
-      </section>
-
-      <section aria-labelledby="progress-h">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 id="progress-h" className="text-lg font-bold">Scoring progress</h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400">How many each supervisor scored on {dayLabel(day)}. Scores themselves stay private.</p>
-          </div>
-          <DateField label="Day" value={day} max={today} onChange={setDay} className="w-full sm:w-52" />
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {!progress && [0, 1].map((i) => <div key={i} className="skeleton h-32" />)}
-          {progress?.map((p) => (
-            <Card key={p.id} className="p-4">
-              <div className="mb-3 flex items-center gap-3">
-                <Avatar name={p.name} size="sm" />
-                <span className="min-w-0 flex-1 truncate font-semibold">{p.name}</span>
-              </div>
-              {KIND_LIST.map((k) => {
-                const done = p[k.id]
-                const of = active(k.id)
-                const pct = of ? Math.min(100, Math.round((done / of) * 100)) : 0
-                return (
-                  <div key={k.id} className="mt-2.5">
-                    <div className="mb-1 flex justify-between text-xs font-semibold text-slate-600 dark:text-slate-400">
-                      <span>{k.tab}</span>
-                      <span className="tabular-nums">{done} / {of}</span>
-                    </div>
-                    <Bar value={pct} max={100} barClass={pct === 100 ? 'bg-emerald-500' : 'bg-indigo-500'} label={`${p.name}, ${k.tab}: ${done} of ${of} scored`} className="h-2.5" />
-                  </div>
-                )
-              })}
-            </Card>
-          ))}
-        </div>
-        {progress?.length === 0 && <p className="py-6 text-center text-sm text-slate-500">No supervisor accounts yet.</p>}
       </section>
     </div>
   )

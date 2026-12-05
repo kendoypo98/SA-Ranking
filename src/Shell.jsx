@@ -4,6 +4,7 @@ import { signOut } from './auth.js'
 import { currentTheme, toggleTheme } from './theme.js'
 import { useAuth } from './hooks.js'
 import Logo from './Logo.jsx'
+import { NotificationBell } from './ActivityFeed.jsx'
 import { Avatar, Toaster, cx } from './ui.jsx'
 
 export const SITE_NAME = 'Student Assistant Evaluation'
@@ -33,6 +34,7 @@ function Account() {
   const email = auth.session.user.email || ''
   return (
     <>
+      <NotificationBell />
       <span className="hidden items-center gap-2.5 rounded-full bg-white/10 py-1 pl-1 pr-4 lg:flex">
         <Avatar name={who} size="sm" className="size-9" />
         <span className="min-w-0 leading-tight">

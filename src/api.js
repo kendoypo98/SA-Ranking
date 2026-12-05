@@ -40,6 +40,23 @@ export async function fetchLeaderboard(kind, range = {}) {
   )
 }
 
+// ---------- activity history ----------
+/** Who scored / updated / removed what, and when (newest first). Never includes the points. */
+export async function fetchActivity(limit = 60) {
+  const { data, error } = await supabase.rpc('recent_activity', { p_limit: limit })
+  if (error) fail(error, 'Could not load recent activity.')
+  return (data ?? []).map((r) => ({
+    id: Number(r.id),
+    at: r.happened_at,
+    supervisorId: r.supervisor_id,
+    name: r.supervisor_name || '',
+    kind: r.kind,
+    subject: r.subject_name,
+    day: r.score_date, // the day the score is FOR (may differ from when it was typed)
+    action: r.action,
+  }))
+}
+
 // ---------- live updates ----------
 /** The "something changed" timestamp (see schema.sql, leaderboard_pulse). null = not available. */
 export async function fetchPulse() {
@@ -47,13 +64,28 @@ export async function fetchPulse() {
   return error ? null : (data?.changed_at ?? null)
 }
 
+// ONE shared Realtime channel, however many parts of the page listen (leaderboard, activity feed, ...).
+// A second `.on()` after `subscribe()` throws, so listeners are kept in a set and the channel is opened for the
+// first listener and closed with the last.
+const pingListeners = new Set()
+let pingChannel = null
+
 /** Calls `onPing` the instant the pulse changes (Supabase Realtime). Returns an unsubscribe function. */
 export function subscribeLive(onPing) {
-  const channel = supabase
-    .channel('leaderboard-live')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'leaderboard_pulse' }, () => onPing())
-    .subscribe()
-  return () => supabase.removeChannel(channel)
+  pingListeners.add(onPing)
+  if (!pingChannel) {
+    pingChannel = supabase
+      .channel('leaderboard-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'leaderboard_pulse' }, () => pingListeners.forEach((fn) => fn()))
+      .subscribe()
+  }
+  return () => {
+    pingListeners.delete(onPing)
+    if (pingListeners.size === 0 && pingChannel) {
+      supabase.removeChannel(pingChannel)
+      pingChannel = null
+    }
+  }
 }
 
 // ---------- students and laboratories ----------

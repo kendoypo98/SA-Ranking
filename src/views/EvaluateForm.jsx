@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, ClipboardList, GraduationCap, History, Monitor, Search, Trash2 } from 'lucide-react'
+import { ArrowLeft, Bell, Check, ChevronLeft, ChevronRight, ClipboardList, GraduationCap, History, ListChecks, Monitor, Search, Trash2, Trophy } from 'lucide-react'
 import { COMMENT_MAX, KINDS, TOTAL_MAX, bandOf, totalOf } from '../criteria.js'
 import { addDays, dayLabel, isoDay, newestFirst, previousBefore, summarize } from '../scoring.js'
 import { listEntities, listMyEvaluations, listMyHistory, removeEvaluation, saveEvaluation } from '../api.js'
 import { toast } from '../toast.js'
 import { Avatar, Bar, Button, Card, DateField, EmptyState, Notice, PageHeader, Pager, Segmented, SortSelect, cx, inputCls, tone, usePaging } from '../ui.jsx'
 import PeerCard from '../PeerCard.jsx'
+import ProgressList from '../ProgressList.jsx'
+import { ActivityFeed } from '../ActivityFeed.jsx'
+import { Detail, Panel, useLeaderboard } from '../leaderboardParts.jsx'
 import ScoreInput, { isValidScore } from './ScoreInput.jsx'
 
 const blank = (kind) => Object.fromEntries(kind.criteria.map((c) => [c.key, '']))
@@ -123,6 +126,12 @@ export default function EvaluateForm({ profile }) {
     return list.sort(cmp)
   }, [entities, mine, kind, q, filter, sort])
   const paging = usePaging(visible, `${kind.id}|${day}|${q}|${filter}|${sort}`)
+
+  // Dashboard sidebar: the live leaderboard for this list (this month or all time) and its details dialog.
+  const [boardAll, setBoardAll] = useState(false)
+  const board = useLeaderboard(kind, boardAll ? '' : `${today.slice(0, 7)}-01`)
+  const [boardOpenId, setBoardOpenId] = useState(null)
+  const boardOpen = board.rows.find((r) => r.id === boardOpenId) ?? null
 
   // Two taps: the first arms the button, the second removes only THIS supervisor's score for the day.
   async function remove() {
@@ -279,9 +288,26 @@ export default function EvaluateForm({ profile }) {
     )
   }
 
-  /* ---------- list ---------- */
+  /* ---------- list (the dashboard) ---------- */
+  const boardControls = (
+    <div className="mx-auto mt-3 flex w-fit rounded-full bg-white/10 p-1 text-xs font-semibold" role="group" aria-label="Leaderboard period">
+      {[['This month', false], ['All time', true]].map(([label, all]) => (
+        <button
+          key={label}
+          type="button"
+          aria-pressed={boardAll === all}
+          onClick={() => setBoardAll(all)}
+          className={cx('min-h-8 rounded-full px-3.5 transition-colors', boardAll === all ? 'bg-white text-black' : 'text-white/70 hover:text-white')}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+
   return (
-    <div>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)]">
+      <div className="min-w-0">
       <PageHeader title={`Hello${profile?.full_name ? `, ${profile.full_name}` : ''}`} subtitle={`${kind.title} · scored every day`}>
         <div className="flex w-full items-center gap-1.5 sm:w-auto">
           <button
@@ -318,6 +344,20 @@ export default function EvaluateForm({ profile }) {
           { value: 'lab', label: KINDS.lab.tab, icon: Monitor },
         ]}
       />
+
+      {/* Phones: the dashboard panels are below the list, so offer a one-tap jump to each */}
+      <nav aria-label="Jump to" className="-mt-2 mb-5 flex gap-2 overflow-x-auto lg:hidden">
+        {[['dash-board', 'Leaderboard', Trophy], ['dash-progress', 'Progress', ListChecks], ['dash-activity', 'Activity', Bell]].map(([id, label, Icon]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-black/5 px-3.5 text-sm font-semibold text-slate-700 hover:bg-black/10 dark:bg-white/10 dark:text-slate-200"
+          >
+            <Icon className="size-4" aria-hidden="true" /> {label}
+          </button>
+        ))}
+      </nav>
 
       {load.state === 'error' && <Notice>{load.message}</Notice>}
 
@@ -374,7 +414,7 @@ export default function EvaluateForm({ profile }) {
           {visible.length === 0 ? (
             <p className="py-10 text-center text-sm text-slate-500">Nothing to show for this filter.</p>
           ) : (
-            <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <ul className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
               {paging.pageItems.map((s, i) => {
                 const ev = mine[s.id]
                 const locked = !ev && !canCreate // days outside the window only allow correcting what was already scored
@@ -414,6 +454,28 @@ export default function EvaluateForm({ profile }) {
           <Pager paging={paging} total={visible.length} />
         </>
       )}
+      </div>
+
+      {/* Right column on wide screens, below the list on phones: how the ranking stands, who has scored, what happened */}
+      <aside aria-label="Dashboard" className="min-w-0 space-y-6">
+        <div id="dash-board" className="scroll-mt-24">
+          <Panel
+            kind={kind}
+            rows={board.rows}
+            loading={board.status === 'loading'}
+            onOpen={(r) => setBoardOpenId(r.id)}
+            controls={boardControls}
+          />
+        </div>
+        <div id="dash-progress" className="scroll-mt-24">
+          <ProgressList day={day} />
+        </div>
+        <div id="dash-activity" className="scroll-mt-24">
+          <ActivityFeed />
+        </div>
+      </aside>
+
+      {boardOpen && <Detail kind={kind} r={boardOpen} onClose={() => setBoardOpenId(null)} />}
     </div>
   )
 }

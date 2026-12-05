@@ -371,6 +371,92 @@ begin
   end if;
 end $$;
 
+-- ---------------------------------------------------------------- activity history ("who scored whom, and when")
+-- A running record so evaluators can see what their colleagues have done and get notified. It stores WHO did
+-- WHAT to WHOM and WHEN, never the points or remarks, so showing it cannot bias anyone. The table itself is
+-- closed to everyone; signed-in supervisors and admins read it only through recent_activity().
+create table if not exists public.activity_log (
+  id               bigint generated always as identity primary key,
+  happened_at      timestamptz not null default now(),
+  supervisor_id    uuid not null,                       -- no foreign key: history outlives an account
+  supervisor_name  text not null default '',            -- name at the time (fallback if the profile is gone)
+  kind             text not null check (kind in ('student', 'lab')),
+  subject_name     text not null,
+  score_date       date not null,                       -- the day the score is FOR
+  action           text not null check (action in ('scored', 'updated', 'removed'))
+);
+create index if not exists activity_log_id_desc_idx on public.activity_log (id desc);
+alter table public.activity_log enable row level security;
+revoke all on public.activity_log from anon, authenticated;
+
+create or replace function public.log_score_activity()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  r        jsonb;
+  v_kind   text;
+  v_name   text;
+  v_action text;
+begin
+  -- An update that changed nothing (same points, same remarks) is not worth a notification.
+  if tg_op = 'UPDATE' and (to_jsonb(old) - 'updated_at') = (to_jsonb(new) - 'updated_at') then return null; end if;
+
+  r := case when tg_op = 'DELETE' then to_jsonb(old) else to_jsonb(new) end;
+  if tg_table_name = 'evaluations' then
+    v_kind := 'student';
+    select full_name into v_name from public.students where id = (r ->> 'student_id')::uuid;
+  else
+    v_kind := 'lab';
+    select name into v_name from public.laboratories where id = (r ->> 'laboratory_id')::uuid;
+  end if;
+  -- Deleting a student/laboratory cascades to its scores. By then the person is already gone, so a delete whose
+  -- subject no longer exists is that cascade, NOT an evaluator removing their score: do not log or notify it.
+  if tg_op = 'DELETE' and v_name is null then return null; end if;
+  v_action := case tg_op when 'INSERT' then 'scored' when 'UPDATE' then 'updated' else 'removed' end;
+
+  insert into public.activity_log (supervisor_id, supervisor_name, kind, subject_name, score_date, action)
+  values ((r ->> 'supervisor_id')::uuid,
+          coalesce((select full_name from public.profiles where id = (r ->> 'supervisor_id')::uuid), ''),
+          v_kind, coalesce(v_name, '(deleted)'), (r ->> 'score_date')::date, v_action);
+  delete from public.activity_log where happened_at < now() - interval '120 days';   -- keep it small
+  return null;
+end;
+$$;
+
+drop trigger if exists activity_evaluations on public.evaluations;
+create trigger activity_evaluations after insert or update or delete on public.evaluations
+  for each row execute function public.log_score_activity();
+drop trigger if exists activity_lab_evaluations on public.lab_evaluations;
+create trigger activity_lab_evaluations after insert or update or delete on public.lab_evaluations
+  for each row execute function public.log_score_activity();
+
+drop function if exists public.recent_activity(integer);
+create or replace function public.recent_activity(p_limit integer default 40)
+returns table (
+  id               bigint,
+  happened_at      timestamptz,
+  supervisor_id    uuid,
+  supervisor_name  text,
+  kind             text,
+  subject_name     text,
+  score_date       date,
+  action           text
+)
+language sql stable security definer set search_path = ''
+as $$
+  select a.id, a.happened_at, a.supervisor_id,
+         coalesce(nullif(p.full_name, ''), nullif(a.supervisor_name, ''), ''),   -- today's name if they renamed
+         a.kind, a.subject_name, a.score_date, a.action
+  from public.activity_log a
+  left join public.profiles p on p.id = a.supervisor_id
+  where public.current_role_name() in ('supervisor', 'admin')
+  order by a.id desc
+  limit least(greatest(coalesce(p_limit, 40), 1), 200);
+$$;
+revoke all on function public.recent_activity(integer) from public, anon;
+grant execute on function public.recent_activity(integer) to authenticated;
+
 -- ---------------------------------------------------------------- public leaderboards
 -- Aggregates only: no comments, no supervisor identities. Callable without logging in.
 --
