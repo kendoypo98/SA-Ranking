@@ -4,6 +4,7 @@
 import { supabase } from './supabase.js'
 import { getAuth } from './auth.js'
 import { COMMENT_MAX } from './criteria.js'
+import { rankRows } from './ranking.js'
 
 // Lightweight "data changed" signal so the leaderboard refreshes after a save.
 const listeners = new Set()
@@ -22,15 +23,19 @@ const nameKey = (s) => cleanName(s).toLowerCase()
 export async function fetchLeaderboard(kind, period) {
   const { data, error } = await supabase.rpc(kind.rpc, { p_period: period || null })
   if (error) fail(error, 'Could not load the leaderboard. Please try again.')
-  return (data ?? []).map((r) => ({
-    rank: Number(r.rank),
-    id: r[kind.fk],
-    name: r[kind.nameColumn],
-    overall: Number(r.overall),
-    scores: Object.fromEntries(kind.criteria.map((c) => [c.key, Number(r[`avg_${c.key}`])])),
-    raters: Number(r.raters),
-    raterTotal: Number(r.rater_total),
-  }))
+  // rankRows drops zero totals ("not scored") and recomputes ranks, so the board is right even while the
+  // database function is older than the app.
+  return rankRows(
+    (data ?? []).map((r) => ({
+      rank: Number(r.rank),
+      id: r[kind.fk],
+      name: r[kind.nameColumn],
+      overall: Number(r.overall),
+      scores: Object.fromEntries(kind.criteria.map((c) => [c.key, Number(r[`avg_${c.key}`])])),
+      raters: Number(r.raters),
+      raterTotal: Number(r.rater_total),
+    })),
+  )
 }
 
 // ---------- live updates ----------
@@ -147,6 +152,14 @@ export async function saveEvaluation({ kind, entityId, period, scores, comment }
   if (error) fail(error, 'Could not save. Check your connection and try again.')
   emitChanged()
   return row
+}
+
+/** Removes this supervisor's own score for one person / laboratory in a month. Others' scores are untouched. */
+export async function removeEvaluation({ kind, entityId, period }) {
+  const uid = getAuth().session?.user.id
+  const { error } = await supabase.from(kind.evalTable).delete().eq(kind.fk, entityId).eq('supervisor_id', uid).eq('period', period)
+  if (error) fail(error, 'Could not remove the score. Please try again.')
+  emitChanged()
 }
 
 // ---------- progress (Manage page) ----------

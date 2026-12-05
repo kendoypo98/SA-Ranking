@@ -161,7 +161,7 @@ export function Segmented({ label, value, onChange, options, className }) {
           aria-pressed={value === v}
           onClick={() => onChange(v)}
           className={cx(
-            'flex min-h-10 flex-1 items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold transition-colors duration-200',
+            'flex min-h-10 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full px-3 text-sm font-semibold transition-colors duration-200 sm:px-4',
             value === v ? 'bg-neutral-900 text-white shadow-sm dark:bg-white dark:text-neutral-900' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100',
           )}
         >

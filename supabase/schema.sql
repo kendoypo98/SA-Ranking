@@ -237,8 +237,8 @@ drop policy if exists laboratories_delete on public.laboratories;
 create policy laboratories_delete on public.laboratories for delete to authenticated
   using (public.current_role_name() = 'admin');
 
--- evaluations: supervisors read/write ONLY their own rows (no bias from seeing peers' scores);
--- admins can read all (to track progress) but cannot rate. No deletes.
+-- evaluations: supervisors read/write/remove ONLY their own rows (no bias from seeing peers' scores);
+-- admins can read all (to track progress) but cannot rate.
 -- New ratings can only be created for the CURRENT month (UTC); a supervisor can go back and
 -- correct any month they already rated.
 drop policy if exists evaluations_select on public.evaluations;
@@ -259,6 +259,10 @@ create policy evaluations_update on public.evaluations for update to authenticat
   using (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor')
   with check (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor');
 
+drop policy if exists evaluations_delete on public.evaluations;
+create policy evaluations_delete on public.evaluations for delete to authenticated
+  using (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor');
+
 drop policy if exists lab_evaluations_select on public.lab_evaluations;
 create policy lab_evaluations_select on public.lab_evaluations for select to authenticated
   using (supervisor_id = auth.uid() or public.current_role_name() = 'admin');
@@ -276,6 +280,10 @@ drop policy if exists lab_evaluations_update on public.lab_evaluations;
 create policy lab_evaluations_update on public.lab_evaluations for update to authenticated
   using (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor')
   with check (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor');
+
+drop policy if exists lab_evaluations_delete on public.lab_evaluations;
+create policy lab_evaluations_delete on public.lab_evaluations for delete to authenticated
+  using (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor');
 
 -- ---------------------------------------------------------------- live updates ("pulse")
 -- The public leaderboard must refresh by itself, but the score tables are private (RLS), so they cannot be
@@ -357,7 +365,8 @@ as $$
            avg(e.professionalism)::numeric as e_,
            avg(e.teamwork)::numeric        as f
     from public.evaluations e
-    where p_period is null or e.period = p_period
+    where (p_period is null or e.period = p_period)
+      and e.punctuality + e.monitoring + e.reporting + e.equipment + e.professionalism + e.teamwork > 0  -- 0 total = not scored
     group by e.student_id, e.supervisor_id
   ),
   agg as (
@@ -411,7 +420,8 @@ as $$
            avg(e.issue_reporting)::numeric     as e_,
            avg(e.safety)::numeric              as f
     from public.lab_evaluations e
-    where p_period is null or e.period = p_period
+    where (p_period is null or e.period = p_period)
+      and e.cleanliness + e.equipment_condition + e.status_report + e.room_report + e.issue_reporting + e.safety > 0  -- 0 total = not scored
     group by e.laboratory_id, e.supervisor_id
   ),
   agg as (

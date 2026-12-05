@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Calendar, Check, ChevronRight, ClipboardList, GraduationCap, Lock, Monitor, Search } from 'lucide-react'
+import { ArrowLeft, Calendar, Check, ChevronRight, ClipboardList, GraduationCap, Lock, Monitor, Search, Trash2 } from 'lucide-react'
 import { COMMENT_MAX, KINDS, TOTAL_MAX, bandOf, totalOf } from '../criteria.js'
 import { currentPeriod, periodLabel } from '../periods.js'
-import { listEntities, listMyEvaluations, myPeriods, saveEvaluation } from '../api.js'
+import { listEntities, listMyEvaluations, myPeriods, removeEvaluation, saveEvaluation } from '../api.js'
 import { toast } from '../toast.js'
 import { Avatar, Button, Card, EmptyState, Notice, PageHeader, Pager, Segmented, Select, SortSelect, cx, inputCls, tone, usePaging } from '../ui.jsx'
 import PeerCard from '../PeerCard.jsx'
@@ -36,6 +36,7 @@ export default function EvaluateForm({ profile }) {
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('all')
   const [sort, setSort] = useState('name-asc')
+  const [confirmRemove, setConfirmRemove] = useState(false)
 
   // Months to go back to: the current one, plus every month this supervisor has already scored.
   useEffect(() => {
@@ -78,6 +79,7 @@ export default function EvaluateForm({ profile }) {
     setScores(prev ? Object.fromEntries(kind.criteria.map((c) => [c.key, String(Number(prev[c.key]))])) : blank(kind))
     setComment(prev?.comment ?? '')
     setFormError(null)
+    setConfirmRemove(false)
     setSelected(entity)
     window.scrollTo({ top: 0 })
   }
@@ -119,6 +121,32 @@ export default function EvaluateForm({ profile }) {
     return list.sort(cmp)
   }, [entities, mine, kind, q, filter, sort])
   const paging = usePaging(visible, `${kind.id}|${period}|${q}|${filter}|${sort}`)
+
+  // Two taps: the first arms the button, the second removes only THIS supervisor's score for the month.
+  async function remove() {
+    if (!confirmRemove) {
+      setConfirmRemove(true)
+      setTimeout(() => setConfirmRemove(false), 4000)
+      return
+    }
+    setSaving(true)
+    try {
+      await removeEvaluation({ kind, entityId: selected.id, period })
+      setMine((m) => {
+        const next = { ...m }
+        delete next[selected.id]
+        return next
+      })
+      toast('ok', `Removed your score for ${selected.name}.`)
+      setSelected(null)
+      window.scrollTo({ top: 0 })
+    } catch (err) {
+      setFormError(err.message)
+    } finally {
+      setSaving(false)
+      setConfirmRemove(false)
+    }
+  }
 
   /* ---------- scoring form ---------- */
   if (selected) {
@@ -195,6 +223,20 @@ export default function EvaluateForm({ profile }) {
                 <div className={cx('h-full rounded-full transition-[width] duration-300', complete ? t.bar : 'bg-indigo-500')} style={{ width: `${Math.min(100, (total / TOTAL_MAX) * 100)}%` }} />
               </div>
             </div>
+            {mine[selected.id] && (
+              <Button
+                type="button"
+                size="lg"
+                variant="secondary"
+                disabled={saving}
+                onClick={remove}
+                aria-label={confirmRemove ? 'Tap again to remove this score' : 'Remove this score'}
+                className={cx(confirmRemove ? '!bg-rose-600 !text-white !ring-rose-600 hover:!bg-rose-500' : 'text-rose-600 dark:text-rose-400')}
+              >
+                <Trash2 className="size-4" aria-hidden="true" />
+                <span className="hidden sm:inline">{confirmRemove ? 'Tap again to remove' : 'Remove score'}</span>
+              </Button>
+            )}
             <Button size="lg" disabled={!complete} loading={saving}>
               {saving ? 'Saving…' : mine[selected.id] ? 'Update score' : 'Save score'}
             </Button>
