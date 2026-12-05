@@ -9,7 +9,7 @@ import { PASTEL, cx, pastelFor } from './ui.jsx'
  * and for the evaluator's list of people to score.
  */
 export default function PeerCard({
-  name, role, topValue, topLabel, art = 'person', pct = 0, stripText, tint, onClick, disabled, hint, index = 0,
+  name, role, topValue, topLabel, art = 'person', pct = 0, stripText, tint, onClick, disabled, hint, index = 0, champion = false, badge = null,
 }) {
   const color = tint ?? pastelFor(name).fill
   const [w, setW] = useState(0)
@@ -26,6 +26,7 @@ export default function PeerCard({
       style={{ animationDelay: `${Math.min(index, 9) * 45}ms` }}
       className={cx(
         'group relative flex h-60 w-full animate-fade-up flex-col overflow-hidden rounded-[28px] bg-white text-left shadow-sm ring-1 ring-black/5 transition duration-300 dark:bg-neutral-900 dark:ring-white/10',
+        champion && 'ring-2 ring-amber-300 dark:ring-amber-400/60',
         disabled ? 'cursor-not-allowed opacity-60' : 'hover:-translate-y-1 hover:shadow-xl hover:shadow-black/10',
       )}
     >
@@ -42,12 +43,14 @@ export default function PeerCard({
             <Monitor className="size-14 text-sky-500 transition-transform duration-300 group-hover:scale-110" />
           </span>
         ) : (
-          <Character name={name} className="absolute -right-1 bottom-0 h-[92%] w-[50%] transition-transform duration-300 group-hover:scale-105" />
+          <Character name={name} className={cx('absolute -right-1 bottom-0 h-[92%] w-[50%] transition-transform duration-300 group-hover:scale-105', champion && 'animate-float')} />
         )}
       </div>
 
+      {badge}
       <div className="relative flex h-14 shrink-0 items-center justify-between overflow-hidden bg-slate-100/90 px-5 text-sm font-semibold dark:bg-white/5">
         <span aria-hidden="true" className={cx('absolute inset-y-0 left-0 transition-[width] duration-700 ease-out', color)} style={{ width: `${w}%` }} />
+        {champion && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1/5 -skew-x-12 animate-sheen bg-white/50" />}
         <span className="relative">{stripText}</span>
         <span className="relative flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
           {hint}

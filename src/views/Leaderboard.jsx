@@ -154,14 +154,86 @@ function Medal({ className }) {
   )
 }
 
+/** Counts a number up (and between values when scores change live). Skips the effect if motion is reduced. */
+function useCountUp(target, ms = 1000) {
+  const [v, setV] = useState(0)
+  const from = useRef(0)
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      from.current = target
+      setV(target)
+      return
+    }
+    const start = performance.now()
+    const a = from.current
+    let raf
+    const step = (t) => {
+      const p = Math.min(1, (t - start) / ms)
+      const cur = a + (target - a) * (1 - Math.pow(1 - p, 3))
+      from.current = cur
+      setV(cur)
+      if (p < 1) raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [target, ms])
+  return v
+}
+
+const SPARKLES = [
+  'left-[-14px] top-3 size-4 text-amber-200',
+  'right-[-12px] top-10 size-3.5 text-white',
+  'left-[-6px] bottom-6 size-3 text-fuchsia-200',
+  'right-[-18px] bottom-1 size-4 text-amber-300',
+]
+
+/** Rank 1: crown, medal and avatar all move. Remounted (and so replayed) whenever the leader changes. */
+function Champion({ kind, top, onOpen }) {
+  const score = useCountUp(top.overall)
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(top)}
+      className="group mt-10 flex w-full animate-pop flex-col items-center text-center"
+      aria-label={`${top.name}, rank 1. Show details`}
+    >
+      <span className="relative animate-float">
+        <span aria-hidden="true" className="absolute -inset-5 animate-glow rounded-full bg-amber-300/40 blur-2xl" />
+        <Crown3D className="absolute -top-9 left-1/2 z-10 h-11 w-16 -translate-x-1/2 animate-crown drop-shadow-[0_4px_6px_rgba(0,0,0,0.5)]" />
+        <span className="relative block rounded-full bg-fuchsia-200 p-2">
+          <Portrait kind={kind} name={top.name} className="size-24" />
+        </span>
+        <Medal className="absolute -bottom-6 left-1/2 z-10 h-14 w-11 origin-top -translate-x-1/2 animate-sway drop-shadow-lg" />
+        {SPARKLES.map((c, i) => (
+          <svg key={c} viewBox="0 0 24 24" aria-hidden="true" className={cx('absolute animate-twinkle', c)} style={{ animationDelay: `${i * 0.55}s` }}>
+            <path d="M12 0 14.5 9.5 24 12 14.5 14.5 12 24 9.5 14.5 0 12 9.5 9.5z" fill="currentColor" />
+          </svg>
+        ))}
+      </span>
+      <span className="mt-9 text-2xl font-bold leading-tight tracking-tight">{top.name}</span>
+      <span className="relative mt-3 -rotate-2 animate-wiggle overflow-hidden rounded-full bg-emerald-200 px-5 py-2 text-sm font-bold tabular-nums text-emerald-950 shadow-lg shadow-emerald-300/20">
+        <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1/4 -skew-x-12 animate-sheen bg-white/60" />
+        <span className="relative">
+          {Math.abs(score - top.overall) < 0.05 ? fmt(top.overall) : score.toFixed(1)} / {TOTAL_MAX} points
+        </span>
+      </span>
+    </button>
+  )
+}
+
 /** The dark Leaderboard panel: #1 wearing a crown and medal, then the next ranks. */
 export function Panel({ kind, rows, loading, onOpen }) {
   const top = rows[0]
   const rest = rows.slice(1, 9)
   return (
     <aside aria-label="Leaderboard" className="relative isolate overflow-hidden rounded-[36px] bg-black p-5 pb-6 text-white shadow-2xl shadow-black/20 sm:p-7 lg:sticky lg:top-24">
-      {CONFETTI.map((c) => (
-        <span key={c} aria-hidden="true" className={cx('pointer-events-none absolute -z-10 rounded-full', c)} />
+      {CONFETTI.map((c, i) => (
+        <span
+          key={c}
+          aria-hidden="true"
+          className={cx('pointer-events-none absolute -z-10 animate-drift rounded-full', c)}
+          style={{ animationDuration: `${5 + i * 0.9}s`, animationDelay: `${-i * 1.4}s` }}
+        />
       ))}
 
       <h2 className="flex items-center justify-center gap-2 text-xl font-bold tracking-tight">
@@ -181,21 +253,7 @@ export function Panel({ kind, rows, loading, onOpen }) {
         <p className="mt-8 text-center text-sm text-neutral-400">Nobody is ranked yet. Scores appear here as soon as supervisors submit them.</p>
       )}
 
-      {top && (
-        <button type="button" onClick={() => onOpen(top)} className="group mt-10 flex w-full flex-col items-center text-center" aria-label={`${top.name}, rank 1. Show details`}>
-          <span className="relative">
-            <Crown3D className="absolute -top-9 left-1/2 z-10 h-11 w-16 -translate-x-1/2 drop-shadow-[0_4px_6px_rgba(0,0,0,0.5)] transition-transform duration-300 group-hover:-translate-y-1" />
-            <span className="block rounded-full bg-fuchsia-200 p-2">
-              <Portrait kind={kind} name={top.name} className="size-24" />
-            </span>
-            <Medal className="absolute -bottom-6 left-1/2 z-10 h-14 w-11 -translate-x-1/2 drop-shadow-lg" />
-          </span>
-          <span className="mt-9 text-2xl font-bold leading-tight tracking-tight">{top.name}</span>
-          <span className="mt-3 -rotate-2 rounded-full bg-emerald-200 px-5 py-2 text-sm font-bold text-emerald-950 shadow-lg shadow-emerald-300/20">
-            {fmt(top.overall)} / {TOTAL_MAX} points
-          </span>
-        </button>
-      )}
+      {top && <Champion key={top.id} kind={kind} top={top} onOpen={onOpen} />}
 
       <ol className="mt-8 space-y-2.5">
         {rest.map((r, i) => (
@@ -388,6 +446,8 @@ export default function Leaderboard() {
                       topLabel="Rank"
                       pct={(r.overall / TOTAL_MAX) * 100}
                       tint={MEDAL_STRIP[r.rank - 1]}
+                      champion={r.rank === 1}
+                      badge={r.rank === 1 ? <Crown3D className="absolute right-[calc(25%-1.35rem)] top-3 z-10 h-8 w-11 rotate-3 animate-crown drop-shadow" /> : null}
                       stripText={`${fmt(r.overall)} / ${TOTAL_MAX}`}
                       hint="Details"
                       onClick={() => setOpen(r)}

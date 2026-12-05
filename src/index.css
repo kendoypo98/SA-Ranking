@@ -8,6 +8,14 @@
   --animate-fade-up: fade-up 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-pop: pop 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-shimmer: shimmer 1.4s linear infinite;
+  --animate-float: float 3.6s ease-in-out infinite;
+  --animate-crown: crown 2.6s ease-in-out infinite;
+  --animate-sway: sway 3s ease-in-out infinite;
+  --animate-glow: glow 2.8s ease-in-out infinite;
+  --animate-twinkle: twinkle 2.2s ease-in-out infinite;
+  --animate-drift: drift 6s ease-in-out infinite alternate;
+  --animate-wiggle: wiggle 3.2s ease-in-out infinite;
+  --animate-sheen: sheen 3.4s ease-in-out infinite;
 
   @keyframes fade-up {
     from { opacity: 0; transform: translateY(8px); }
@@ -16,6 +24,38 @@
   @keyframes pop {
     from { opacity: 0; transform: scale(0.96); }
     to { opacity: 1; transform: none; }
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-7px); }
+  }
+  @keyframes crown {
+    0%, 100% { transform: translateY(0) rotate(-4deg); }
+    50% { transform: translateY(-5px) rotate(4deg); }
+  }
+  @keyframes sway {
+    0%, 100% { transform: rotate(-7deg); }
+    50% { transform: rotate(7deg); }
+  }
+  @keyframes glow {
+    0%, 100% { opacity: 0.45; transform: scale(0.92); }
+    50% { opacity: 0.95; transform: scale(1.12); }
+  }
+  @keyframes twinkle {
+    0%, 100% { opacity: 0; transform: scale(0.3) rotate(0deg); }
+    50% { opacity: 1; transform: scale(1) rotate(45deg); }
+  }
+  @keyframes drift {
+    from { transform: translate(0, 0); }
+    to { transform: translate(8px, -14px); }
+  }
+  @keyframes wiggle {
+    0%, 100% { transform: rotate(-2deg); }
+    50% { transform: rotate(2deg); }
+  }
+  @keyframes sheen {
+    0% { transform: translateX(-160%); }
+    55%, 100% { transform: translateX(380%); }
   }
   @keyframes shimmer {
     from { background-position: 200% 0; }
