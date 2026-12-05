@@ -1,7 +1,7 @@
 // Tiny framework-neutral auth store shared by React (useSyncExternalStore) and Vue.
 import { supabase, configured } from './supabase.js'
 import { clearStoredSession, isIdleExpired, setRemembered, touch, watchIdle } from './session.js'
-import { emailLimitError, isEmailRateLimit } from './authErrors.js'
+import { PLACEHOLDER_EMAIL_MESSAGE, emailLimitError, isEmailRateLimit, isInvalidEmailError, isPlaceholderEmail } from './authErrors.js'
 
 let state = { ready: false, session: null, profile: null, recovery: false, reason: null }
 const subs = new Set()
@@ -68,20 +68,43 @@ export async function changeName(name) {
   await refreshProfile()
 }
 
-/** Supabase emails a confirmation link to the NEW address; the change only applies once it is opened. */
+/**
+ * Changes the sign-in email. Returns { direct }.
+ *  - Real address: Supabase emails a confirmation link; the change applies once it is opened (direct: false).
+ *  - Placeholder address (example.com ...): it cannot receive that link and Supabase refuses to mail it ("Email address
+ *    ... is invalid"), so the database changes it straight away after re-checking the password (direct: true).
+ */
 export async function changeEmail(current, newEmail) {
   const email = state.session?.user.email
   if (!email) throw new Error('You are not signed in.')
   const next = newEmail.trim()
   if (next.toLowerCase() === email.toLowerCase()) throw new Error('That is already your email address.')
+
+  if (isPlaceholderEmail(email)) {
+    const { error } = await supabase.rpc('change_my_email', { p_new_email: next, p_password: current })
+    if (error) {
+      if (error.code === 'P0001') throw new Error(error.message) // our own checks are written for people
+      console.error(error.code || '', error.message)
+      if (error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? '')) {
+        throw new Error('This needs a database update: run the latest supabase/schema.sql in Supabase, then try again.')
+      }
+      throw new Error('Could not change your email address. Please try again.')
+    }
+    try { await supabase.auth.refreshSession() } catch { /* the new address shows after the next refresh */ }
+    return { direct: true }
+  }
+
+  if (isPlaceholderEmail(next)) throw new Error(PLACEHOLDER_EMAIL_MESSAGE)
   const { error: authError } = await supabase.auth.signInWithPassword({ email, password: current })
   if (authError) throw new Error('Your current password is not correct.')
   // The confirmation link brings the user back to the evaluator page (it must be listed under Redirect URLs).
   const { error } = await supabase.auth.updateUser({ email: next }, { emailRedirectTo: `${window.location.origin}/evaluator` })
   if (error) {
     if (isEmailRateLimit(error)) throw emailLimitError()
+    if (isInvalidEmailError(error)) throw new Error(PLACEHOLDER_EMAIL_MESSAGE)
     throw new Error(error.message || 'Could not change your email address.')
   }
+  return { direct: false }
 }
 
 export async function signIn(email, password, remember = false) {

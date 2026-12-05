@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AtSign, Check, Clock, Eye, EyeOff, KeyRound, Lock, LogOut, Mail, MonitorSmartphone, ShieldCheck, UserRound } from 'lucide-react'
 import { changeEmail, changeName, changePassword, signOut, signOutEverywhere } from '../auth.js'
 import { describeLimit } from '../session.js'
+import { isPlaceholderEmail } from '../authErrors.js'
 import { useAuth } from '../hooks.js'
 import { toast } from '../toast.js'
 import { swal } from '../swal.js'
@@ -112,6 +113,8 @@ function ChangeEmail({ email }) {
     return () => clearTimeout(t)
   }, [cool])
   const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next.trim()) && next.trim().toLowerCase() !== email.toLowerCase()
+  const fromPlaceholder = isPlaceholderEmail(email) // cannot receive a confirmation link: the change is immediate
+  const toPlaceholder = !fromPlaceholder && isPlaceholderEmail(next) // would be refused by Supabase
 
   async function submit(e) {
     e.preventDefault()
@@ -119,11 +122,15 @@ function ChangeEmail({ email }) {
     setBusy(true)
     setError(null)
     try {
-      await changeEmail(current, next)
-      setSentTo(next.trim())
+      const res = await changeEmail(current, next)
+      if (res.direct) {
+        toast('ok', `Your sign-in email is now ${next.trim().toLowerCase()}.`)
+      } else {
+        setSentTo(next.trim())
+        setCool(60) // each change sends emails; do not let it be spammed into the provider's limit
+      }
       setNext('')
       setCurrent('')
-      setCool(60) // each change sends emails; do not let it be spammed into the provider's limit
     } catch (err) {
       setError(err.message)
       if (err.rateLimited) setCool(300) // limit reached: pause retries instead of making it worse
@@ -140,6 +147,17 @@ function ChangeEmail({ email }) {
         <Field label="New email address">
           <input className={inputCls} type="email" inputMode="email" autoComplete="email" required value={next} onChange={(e) => setNext(e.target.value)} />
         </Field>
+        {fromPlaceholder && (
+          <p className="rounded-xl bg-sky-50 px-3.5 py-3 text-sm text-sky-900 dark:bg-sky-950/50 dark:text-sky-200">
+            <strong>{email}</strong> is a placeholder address that cannot receive email, so no confirmation link can be sent. Your change takes effect immediately.
+            Use a real address if you want to be able to reset a forgotten password.
+          </p>
+        )}
+        {toPlaceholder && (
+          <p role="alert" className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+            Supabase will not send the confirmation to a placeholder address such as example.com. Enter a real email address.
+          </p>
+        )}
         <PasswordField label="Current password" value={current} onChange={setCurrent} autoComplete="current-password" hint="We ask for it again to protect your account." />
         {sentTo && (
           <Notice kind="ok">
@@ -147,8 +165,8 @@ function ChangeEmail({ email }) {
           </Notice>
         )}
         {error && <Notice>{error}</Notice>}
-        <Button size="lg" disabled={!valid || !current || cool > 0} loading={busy} className="w-full sm:w-auto">
-          {busy ? 'Sending…' : cool > 0 ? `Try again in ${Math.floor(cool / 60)}:${String(cool % 60).padStart(2, '0')}` : 'Send confirmation'}
+        <Button size="lg" disabled={!valid || !current || cool > 0 || toPlaceholder} loading={busy} className="w-full sm:w-auto">
+          {busy ? (fromPlaceholder ? 'Saving…' : 'Sending…') : cool > 0 ? `Try again in ${Math.floor(cool / 60)}:${String(cool % 60).padStart(2, '0')}` : fromPlaceholder ? 'Change email' : 'Send confirmation'}
         </Button>
       </form>
     </Card>

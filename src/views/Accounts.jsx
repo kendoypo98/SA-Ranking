@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Check, Copy, Eye, EyeOff, KeyRound, Lock, Mail, RefreshCw, ShieldAlert, Trash2, UserPlus, Users } from 'lucide-react'
 import { createEvaluator, deleteEvaluator, listEvaluators } from '../api.js'
 import { generatePassword } from '../passwords.js'
+import { isPlaceholderEmail } from '../authErrors.js'
 import { addDays, dayLabel, isoDay } from '../scoring.js'
 import { swal } from '../swal.js'
 import { toast } from '../toast.js'
@@ -141,6 +142,12 @@ function CreateForm() {
               <input className={cx(inputCls, 'pl-10')} type="email" inputMode="email" required autoComplete="off" placeholder="name@school.edu" value={email} onChange={(e) => setEmail(e.target.value)} />
             </span>
           </Field>
+          {emailOk && isPlaceholderEmail(email) && (
+            <p className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900 sm:col-span-2 dark:bg-amber-950/50 dark:text-amber-200">
+              <strong>{email.trim().split('@')[1]}</strong> is a placeholder domain. The account will work, but this person will not be able to
+              reset a forgotten password by email. Use a real address if you can.
+            </p>
+          )}
           <Field label="Temporary password" hint="At least 10 characters. A strong one is generated for you." className="sm:col-span-2">
             <span className="flex gap-2">
               <span className="relative block flex-1">

@@ -793,6 +793,56 @@ $$;
 revoke all on function public.delete_evaluator(uuid, boolean) from public, anon;
 grant execute on function public.delete_evaluator(uuid, boolean) to authenticated;
 
+-- ---------------------------------------------------------------- placeholder email addresses
+-- Supabase refuses to send mail to reserved placeholder domains (example.com, *.test, ...), so such an account can
+-- never confirm an email change by link, and the normal "change email" fails ("Email address ... is invalid").
+-- is_placeholder_email() recognises them; change_my_email() lets ONLY such an account switch to another address
+-- directly, after re-checking its password. Accounts with a real address keep the safe confirm-by-email flow.
+create or replace function public.is_placeholder_email(p_email text)
+returns boolean
+language sql immutable set search_path = ''
+as $$
+  select lower(split_part(btrim(coalesce(p_email, '')), '@', 2)) ~ '^(example\.(com|net|org)|localhost|.+\.(test|example|invalid|localhost))$'
+$$;
+
+create or replace function public.change_my_email(p_new_email text, p_password text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_new  text := lower(btrim(coalesce(p_new_email, '')));
+  v_cur  text;
+  v_hash text;
+begin
+  if auth.uid() is null then raise exception 'You are not signed in.' using errcode = '42501'; end if;
+  select email, encrypted_password into v_cur, v_hash from auth.users where id = auth.uid();
+  if v_cur is null then raise exception 'Account not found.'; end if;
+
+  if not public.is_placeholder_email(v_cur) then
+    raise exception 'Your email is a real address, so a change must be confirmed by a link sent to it. Use the normal email change.';
+  end if;
+  if char_length(v_new) > 254 or v_new !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    raise exception 'Enter a valid email address.';
+  end if;
+  if v_new = lower(v_cur) then raise exception 'That is already your email address.'; end if;
+
+  if p_password is null or v_hash is null or extensions.crypt(p_password, v_hash) <> v_hash then
+    perform pg_sleep(0.7);                                    -- slow down password guessing
+    raise exception 'Your current password is not correct.';
+  end if;
+  if exists (select 1 from auth.users where lower(email) = v_new and id <> auth.uid()) then
+    raise exception 'That email address already has an account.';
+  end if;
+
+  update auth.users set email = v_new, updated_at = now() where id = auth.uid();
+  update auth.identities
+     set identity_data = jsonb_set(identity_data, '{email}', to_jsonb(v_new)), updated_at = now()
+   where user_id = auth.uid() and provider = 'email';
+end;
+$$;
+revoke all on function public.change_my_email(text, text) from public, anon;
+grant execute on function public.change_my_email(text, text) to authenticated;
+
 -- ---------------------------------------------------------------- after you invite your users
 -- 1) Invite the supervisors + yourself: Dashboard > Authentication > Users > Invite user.
 -- 2) Promote yourself (the owner) so you can deactivate students and see progress:

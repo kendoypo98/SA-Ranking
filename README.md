@@ -65,6 +65,9 @@ Supabase's built-in email sender is for testing only: it sends just a few emails
 3. **Redirect URLs**: add `https://YOUR-SITE/evaluator` under Authentication > URL Configuration, so reset and confirmation links land on the evaluator page.
 4. "Secure email change" (Authentication > Sign In / Providers > Email) asks for confirmation from BOTH the old and the new address. Keep it on for real accounts. A demo account on a fake address (such as `@example.com`) can never confirm, so change that email directly under Authentication > Users instead.
 
+### "Email address ... is invalid" on example.com addresses
+Supabase will not send email to reserved placeholder domains (`example.com`, `example.net`, `example.org`, `*.test` ...), so a change of email (which also mails the old address) fails with *Email address "x@example.com" is invalid*. For an account whose current address is a placeholder, **Settings > Email address** therefore changes it **immediately** (after re-checking the password, in the database: `change_my_email`). Accounts with a real address keep the normal confirm-by-email flow, and typing a placeholder as the new address is stopped with an explanation. When creating accounts, a placeholder address shows a warning because that person cannot reset a forgotten password by email.
+
 ## Security notes
 - The browser only holds the public anon/publishable key; Row Level Security in `schema.sql` enforces access. **Never** put the `service_role` / secret key in this project, in Netlify variables, or in chat.
 - Strict headers (CSP limited to this site + your exact Supabase host, HSTS, no framing, nosniff, referrer and permissions policies) are set in `netlify.toml`. No third-party scripts, fonts or trackers, and no inline scripts.
