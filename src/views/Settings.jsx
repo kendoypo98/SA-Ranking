@@ -78,7 +78,7 @@ function ChangeName({ profile }) {
     setError(null)
     try {
       await changeName(clean)
-      toast('ok', 'Your username was updated.')
+      swal.success({ title: 'Username updated', text: `You now appear as “${clean}”.` })
     } catch (err) {
       setError(err.message)
     } finally {
@@ -124,7 +124,7 @@ function ChangeEmail({ email }) {
     try {
       const res = await changeEmail(current, next)
       if (res.direct) {
-        toast('ok', `Your sign-in email is now ${next.trim().toLowerCase()}.`)
+        swal.success({ title: 'Email changed', text: `Your sign-in email is now ${next.trim().toLowerCase()}.` })
       } else {
         setSentTo(next.trim())
         setCool(60) // each change sends emails; do not let it be spammed into the provider's limit
@@ -232,11 +232,13 @@ function ChangePassword() {
   async function submit(e) {
     e.preventDefault()
     if (!ready || busy) return
+    const yes = await swal.confirm({ icon: 'question', title: 'Change your password?', text: 'You will use the new password the next time you sign in.', confirmText: 'Yes, change it', cancelText: 'Cancel' })
+    if (!yes) return
     setBusy(true)
     setError(null)
     try {
       await changePassword(current, next)
-      toast('ok', 'Your password was changed.')
+      swal.success({ title: 'Password changed', text: 'Use your new password next time you sign in.' })
       setCurrent('')
       setNext('')
       setAgain('')

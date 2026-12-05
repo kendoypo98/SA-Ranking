@@ -278,20 +278,22 @@ export function retryFailed() {
   syncNow()
 }
 
-/** The Sign out button: warns first when scores are still waiting to be sent, because they will not reach the server until the next sign-in. */
+/** The Sign out button: always asks, and warns when scores are still waiting to be sent (they only reach the server after the next sign-in). */
 export async function confirmSignOut() {
-  if (items.length) {
-    const ok = await swal.confirm({
-      icon: 'warning',
-      title: 'Some scores are not synced yet',
-      text: `${items.length} score${items.length === 1 ? ' is' : 's are'} still waiting for a connection. They stay on this device and are sent the next time you sign in here with this account. Sign out anyway?`,
-      confirmText: 'Sign out anyway',
-      cancelText: 'Stay signed in',
-      focus: 'cancel',
-    })
-    if (!ok) return
-  }
-  signOut()
+  const waiting = items.length
+  const ok = await swal.confirm(
+    waiting
+      ? {
+          icon: 'warning',
+          title: 'Some scores are not synced yet',
+          text: `${waiting} score${waiting === 1 ? ' is' : 's are'} still waiting for a connection. They stay on this device and are sent the next time you sign in here with this account. Sign out anyway?`,
+          confirmText: 'Sign out anyway',
+          cancelText: 'Stay signed in',
+          focus: 'cancel',
+        }
+      : { icon: 'question', title: 'Sign out?', text: 'You will need your email and password to get back in.', confirmText: 'Yes, sign out', cancelText: 'Stay signed in' },
+  )
+  if (ok) signOut()
 }
 
 /* ---------- wiring (call once from the page entry) ---------- */

@@ -4,7 +4,6 @@ import { COMMENT_MAX, KINDS, TOTAL_MAX, bandOf, totalOf } from '../criteria.js'
 import { addDays, dayLabel, isoDay, newestFirst, previousBefore, summarize } from '../scoring.js'
 import { listEntities, listMyEvaluations, listMyHistory } from '../api.js'
 import { cachedLoad, isQueued, overlayHistory, overlayMine, removeOrQueue, saveOrQueue, useOutbox } from '../offline.js'
-import { toast } from '../toast.js'
 import { swal } from '../swal.js'
 import { Avatar, Bar, Button, Card, DateField, EmptyState, Notice, PageHeader, Pager, Segmented, SortSelect, cx, inputCls, tone, usePaging } from '../ui.jsx'
 import PeerCard from '../PeerCard.jsx'
@@ -39,7 +38,6 @@ export default function EvaluateForm({ profile }) {
   const [selected, setSelected] = useState(null)
   const [scores, setScores] = useState(blank(KINDS.student))
   const [comment, setComment] = useState('')
-  const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState(null)
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('all')
@@ -100,27 +98,31 @@ export default function EvaluateForm({ profile }) {
     window.scrollTo({ top: 0 })
   }
 
+  // Asks first (SWAL). The save runs inside the pop-up: spinner while it works, and a failure is shown there too.
   async function submit(e) {
     e.preventDefault()
-    if (!complete || saving) return
-    setSaving(true)
+    if (!complete) return
     setFormError(null)
-    try {
-      const { row, queued } = await saveOrQueue({ kind, entity: selected, day, scores, comment })
-      setMine((m) => ({ ...m, [selected.id]: row }))
-      refreshHistory()
-      toast(
-        'ok',
-        queued
-          ? `No signal. Saved ${selected.name} (${fmt(total)} / ${TOTAL_MAX}) on this device. It will sync automatically.`
-          : `Saved ${selected.name}: ${fmt(total)} / ${TOTAL_MAX} for ${dayName.toLowerCase()}.`,
-      )
-      setSelected(null)
-      window.scrollTo({ top: 0 })
-    } catch (err) {
-      setFormError(err.message)
-    } finally {
-      setSaving(false)
+    const updating = Boolean(mine[selected.id])
+    const person = selected
+    const res = await swal.fire({
+      icon: 'question',
+      title: updating ? 'Update this score?' : 'Save this score?',
+      text: `${person.name}: ${fmt(total)} / ${TOTAL_MAX} (${bandOf(total)}) for ${dayName.toLowerCase()}.`,
+      confirmText: updating ? 'Yes, update' : 'Yes, save',
+      cancelText: 'Review',
+      preConfirm: () => saveOrQueue({ kind, entity: person, day, scores, comment }),
+    })
+    if (!res.confirmed) return
+    const { row, queued } = res.value
+    setMine((m) => ({ ...m, [person.id]: row }))
+    refreshHistory()
+    setSelected(null)
+    window.scrollTo({ top: 0 })
+    if (queued) {
+      swal.info({ title: 'Saved on this device', text: `No signal right now. ${person.name}'s score (${fmt(total)} / ${TOTAL_MAX}) will be sent automatically when you are back online, and you will be told.`, confirmText: 'OK' })
+    } else {
+      swal.success({ title: updating ? 'Score updated' : 'Score saved', text: `${person.name}: ${fmt(total)} / ${TOTAL_MAX} for ${dayName.toLowerCase()}.`, timer: 1800 })
     }
   }
 
@@ -167,7 +169,8 @@ export default function EvaluateForm({ profile }) {
       return next
     })
     refreshHistory()
-    toast('ok', res.value?.queued ? `No signal. The removal of ${selected.name} will happen when you are back online.` : `Removed your score for ${selected.name} on ${dayName.toLowerCase()}.`)
+    if (res.value?.queued) swal.info({ title: 'Removal saved on this device', text: `No signal right now. The removal for ${selected.name} will happen when you are back online.`, confirmText: 'OK' })
+    else swal.success({ title: 'Score removed', text: `Your score for ${selected.name} on ${dayName.toLowerCase()} was removed.`, timer: 1800 })
     setSelected(null)
     window.scrollTo({ top: 0 })
   }
@@ -293,13 +296,13 @@ export default function EvaluateForm({ profile }) {
               </div>
             </div>
             {mine[selected.id] && (
-              <Button type="button" size="lg" variant="secondary" disabled={saving} onClick={remove} aria-label="Remove this score" className="text-rose-600 dark:text-rose-400">
+              <Button type="button" size="lg" variant="secondary" onClick={remove} aria-label="Remove this score" className="text-rose-600 dark:text-rose-400">
                 <Trash2 className="size-4" aria-hidden="true" />
                 <span className="hidden sm:inline">Remove score</span>
               </Button>
             )}
-            <Button size="lg" disabled={!complete} loading={saving}>
-              {saving ? 'Saving…' : mine[selected.id] ? 'Update score' : 'Save score'}
+            <Button size="lg" disabled={!complete}>
+              {mine[selected.id] ? 'Update score' : 'Save score'}
             </Button>
           </div>
         </div>

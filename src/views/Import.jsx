@@ -3,7 +3,6 @@ import { AlertTriangle, Check, FileSpreadsheet, GraduationCap, Monitor, Plus, Up
 import { KIND_LIST } from '../criteria.js'
 import { addEntity, cleanName, importNames, listEntities } from '../api.js'
 import { readWorkbook } from '../importXlsx.js'
-import { toast } from '../toast.js'
 import { swal } from '../swal.js'
 import { Button, Card, Field, Notice, PageHeader, cx, inputCls } from '../ui.jsx'
 import Gate from './Gate.jsx'
@@ -97,11 +96,12 @@ function AddOne({ kind, onAdded }) {
     setBusy(true)
     try {
       await addEntity(kind, name)
-      toast('ok', `Added ${cleanName(name)}.`)
+      const added = cleanName(name)
       setName('')
       onAdded()
+      swal.success({ title: 'Added', text: `${added} is now in the list.` })
     } catch (err) {
-      toast('error', err.message)
+      swal.error({ title: 'Could not add the name', text: err.message })
     } finally {
       setBusy(false)
     }

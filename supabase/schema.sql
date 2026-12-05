@@ -236,8 +236,9 @@ create policy profiles_update_own on public.profiles for update to authenticated
   with check (id = auth.uid());
 
 -- students / laboratories: supervisors and admins can read, add (the Excel import), rename and switch on/off.
--- Only ADMINS can delete: deleting also deletes every score recorded for it (on delete cascade), so a
--- single stolen supervisor password must not be able to wipe the data. "Inactive" (Admin tab) hides a name.
+-- Every evaluator (supervisor or admin) can delete, from Manage. Deleting also deletes every score recorded for it
+-- (on delete cascade), so the app asks them to type DELETE first. "Inactive" (the switch in Manage) hides a name
+-- without losing its scores.
 drop policy if exists students_select on public.students;
 create policy students_select on public.students for select to authenticated
   using (public.current_role_name() in ('supervisor', 'admin'));
@@ -253,7 +254,7 @@ create policy students_update on public.students for update to authenticated
 
 drop policy if exists students_delete on public.students;
 create policy students_delete on public.students for delete to authenticated
-  using (public.current_role_name() = 'admin');
+  using (public.current_role_name() in ('supervisor', 'admin'));
 
 drop policy if exists laboratories_select on public.laboratories;
 create policy laboratories_select on public.laboratories for select to authenticated
@@ -270,7 +271,7 @@ create policy laboratories_update on public.laboratories for update to authentic
 
 drop policy if exists laboratories_delete on public.laboratories;
 create policy laboratories_delete on public.laboratories for delete to authenticated
-  using (public.current_role_name() = 'admin');
+  using (public.current_role_name() in ('supervisor', 'admin'));
 
 -- evaluations: supervisors read/write/remove ONLY their own rows (no bias from seeing peers' scores);
 -- admins can read all (to track progress) but cannot rate.

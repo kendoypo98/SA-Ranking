@@ -3,7 +3,6 @@ import { Check, GraduationCap, Monitor, Pencil, Search, Trash2, X } from 'lucide
 import { KINDS } from '../criteria.js'
 import { cleanName, deleteEntity, listEntities, renameEntity, setEntityActive } from '../api.js'
 import { toast } from '../toast.js'
-import { useAuth } from '../hooks.js'
 import { swal } from '../swal.js'
 import { Avatar, Button, Card, EmptyState, PageHeader, Pager, Segmented, SortSelect, Switch, cx, inputCls, usePaging } from '../ui.jsx'
 import Gate from './Gate.jsx'
@@ -23,7 +22,6 @@ const SORTERS = {
 }
 
 function ManageLists() {
-  const isAdmin = useAuth().profile?.role === 'admin' // the database only lets admins delete
   const [kind, setKind] = useState(KINDS.student)
   const [items, setItems] = useState(null)
   const [q, setQ] = useState('')
@@ -63,13 +61,23 @@ function ManageLists() {
   const paging = usePaging(rows, `${kind.id}|${q}|${status}|${sort}`)
 
   async function toggle(item) {
+    const off = item.active
     setSwitching(item.id)
     try {
-      await setEntityActive(kind, item.id, !item.active)
-      toast('ok', item.active ? `${item.name} is now inactive: hidden from scoring and the leaderboard.` : `${item.name} is active again.`)
-      await reload()
-    } catch (err) {
-      toast('error', err.message)
+      const res = await swal.fire({
+        icon: off ? 'warning' : 'question',
+        title: off ? `Make “${item.name}” inactive?` : `Make “${item.name}” active again?`,
+        text: off
+          ? 'They will be hidden from scoring and the leaderboard. Their scores are kept, and you can switch them back on any time.'
+          : 'They will show up again in scoring and on the leaderboard.',
+        confirmText: off ? 'Yes, deactivate' : 'Yes, activate',
+        cancelText: 'Cancel',
+        preConfirm: () => setEntityActive(kind, item.id, !off),
+      })
+      if (res.confirmed) {
+        await reload()
+        swal.success({ title: off ? 'Now inactive' : 'Active again', text: off ? `${item.name} is hidden from scoring and the leaderboard.` : `${item.name} is back in scoring and on the leaderboard.` })
+      }
     } finally {
       setSwitching(null)
     }
@@ -81,11 +89,11 @@ function ManageLists() {
     setBusy(true)
     try {
       await renameEntity(kind, editing.id, editing.name)
-      toast('ok', 'Name updated.')
       setEditing(null)
       await reload()
+      swal.success({ title: 'Name updated', text: `Saved as “${cleanName(editing.name)}”.` })
     } catch (err) {
-      toast('error', err.message)
+      swal.error({ title: 'Could not rename', text: err.message })
     } finally {
       setBusy(false)
     }
@@ -96,14 +104,15 @@ function ManageLists() {
     const res = await swal.fire({
       icon: 'danger',
       title: `Delete “${item.name}”?`,
-      text: 'This also deletes every score recorded for them and cannot be undone. To just hide the name, switch it off instead.',
+      text: 'This also deletes every score recorded for them, from every evaluator, and cannot be undone. To just hide the name, switch it off instead.',
+      confirmPhrase: 'DELETE', // the scores of everyone go with it, so make them type it
       confirmText: 'Yes, delete',
       cancelText: 'Keep',
       preConfirm: () => deleteEntity(kind, item.id), // spinner while it runs; a failure is shown inside the pop-up
     })
     if (res.confirmed) {
-      toast('ok', `Deleted ${item.name}.`)
       reload()
+      swal.success({ title: 'Deleted', text: `${item.name} and their scores were removed.` })
     }
   }
 
@@ -111,7 +120,7 @@ function ManageLists() {
     <div>
       <PageHeader
         title="Manage"
-        subtitle={`Rename, deactivate or reactivate ${kind.plural}.${isAdmin ? ' You can also delete them.' : ' Only the administrator can delete.'}`}
+        subtitle={`Rename, deactivate, reactivate or delete ${kind.plural}.`}
       >
         <Segmented
           label="List"
@@ -202,16 +211,14 @@ function ManageLists() {
                     <button type="button" onClick={() => setEditing({ id: item.id, name: item.name })} aria-label={`Edit ${item.name}`} className="grid size-10 place-items-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
                       <Pencil className="size-4" />
                     </button>
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => askDelete(item)}
-                        aria-label={`Delete ${item.name}`}
-                        className="grid size-10 place-items-center rounded-xl text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => askDelete(item)}
+                      aria-label={`Delete ${item.name}`}
+                      className="grid size-10 place-items-center rounded-xl text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
                   </div>
                 )}
               </li>

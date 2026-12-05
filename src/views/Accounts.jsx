@@ -80,7 +80,7 @@ function CreateForm() {
       confirmPhrase: n > 0 ? label : '', // deleting scores is serious: make them type the name
       preConfirm: () => deleteEvaluator(p.id, { deleteScores: n > 0 }),
     })
-    if (res.confirmed) toast('ok', `${label} was deleted.`)
+    if (res.confirmed) swal.success({ title: 'Account deleted', text: `${label} can no longer sign in.` })
     refreshPeople() // either way, so a count that was out of date is corrected
   }
 
