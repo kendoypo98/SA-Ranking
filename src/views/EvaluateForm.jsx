@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Bell, Check, ChevronLeft, ChevronRight, ClipboardList, GraduationCap, History, ListChecks, Monitor, Search, Trash2, Trophy } from 'lucide-react'
 import { COMMENT_MAX, KINDS, TOTAL_MAX, bandOf, totalOf } from '../criteria.js'
 import { addDays, dayLabel, isoDay, newestFirst, previousBefore, summarize } from '../scoring.js'
-import { listEntities, listMyEvaluations, listMyHistory, removeEvaluation, saveEvaluation } from '../api.js'
+import { listEntities, listMyEvaluations, listMyHistory } from '../api.js'
+import { cachedLoad, isQueued, overlayHistory, overlayMine, removeOrQueue, saveOrQueue, useOutbox } from '../offline.js'
 import { toast } from '../toast.js'
 import { swal } from '../swal.js'
 import { Avatar, Bar, Button, Card, DateField, EmptyState, Notice, PageHeader, Pager, Segmented, SortSelect, cx, inputCls, tone, usePaging } from '../ui.jsx'
@@ -45,20 +46,28 @@ export default function EvaluateForm({ profile }) {
   const [sort, setSort] = useState('name-asc')
   const [baseline, setBaseline] = useState('') // what the form held when it opened, to tell if anything changed
 
-  const refreshHistory = useCallback(
-    () => listMyHistory(kind, addDays(today, -HISTORY_DAYS)).then(setHistory).catch(() => {}),
+  const outbox = useOutbox() // scores saved without signal and still waiting to be sent
+
+  const loadHistory = useCallback(
+    () => cachedLoad(`history:${kind.id}`, () => listMyHistory(kind, addDays(today, -HISTORY_DAYS))).then((h) => overlayHistory(kind, h)),
     [kind, today],
   )
+  const refreshHistory = useCallback(() => loadHistory().then(setHistory).catch(() => {}), [loadHistory])
 
   useEffect(() => {
     let cancelled = false
     setLoad({ state: 'loading' })
     setSelected(null)
-    Promise.all([listEntities(kind, { activeOnly: true }), listMyEvaluations(kind, day), listMyHistory(kind, addDays(today, -HISTORY_DAYS))])
+    // Each list is remembered on this device, so the screen still opens when the signal drops.
+    Promise.all([
+      cachedLoad(`names:${kind.id}`, () => listEntities(kind, { activeOnly: true })),
+      cachedLoad(`mine:${kind.id}:${day}`, () => listMyEvaluations(kind, day)),
+      loadHistory(),
+    ])
       .then(([list, m, h]) => {
         if (cancelled) return
         setEntities(list)
-        setMine(m)
+        setMine(overlayMine(kind, day, m)) // plus anything saved offline that has not been sent yet
         setHistory(h)
         setLoad({ state: 'ready' })
       })
@@ -66,7 +75,7 @@ export default function EvaluateForm({ profile }) {
     return () => {
       cancelled = true
     }
-  }, [kind, day, today])
+  }, [kind, day, today, loadHistory])
 
   // New scores: today or yesterday only (the database enforces the same window). Older days can be corrected.
   const canCreate = day >= yesterday && day <= today
@@ -97,10 +106,15 @@ export default function EvaluateForm({ profile }) {
     setSaving(true)
     setFormError(null)
     try {
-      const row = await saveEvaluation({ kind, entityId: selected.id, day, scores, comment })
+      const { row, queued } = await saveOrQueue({ kind, entity: selected, day, scores, comment })
       setMine((m) => ({ ...m, [selected.id]: row }))
       refreshHistory()
-      toast('ok', `Saved ${selected.name}: ${fmt(total)} / ${TOTAL_MAX} for ${dayName.toLowerCase()}.`)
+      toast(
+        'ok',
+        queued
+          ? `No signal. Saved ${selected.name} (${fmt(total)} / ${TOTAL_MAX}) on this device. It will sync automatically.`
+          : `Saved ${selected.name}: ${fmt(total)} / ${TOTAL_MAX} for ${dayName.toLowerCase()}.`,
+      )
       setSelected(null)
       window.scrollTo({ top: 0 })
     } catch (err) {
@@ -144,7 +158,7 @@ export default function EvaluateForm({ profile }) {
       text: `Your score for ${selected.name} on ${dayName.toLowerCase()} will be deleted. Other evaluators' scores are not affected.`,
       confirmText: 'Yes, remove',
       cancelText: 'Keep it',
-      preConfirm: () => removeEvaluation({ kind, entityId: selected.id, day }),
+      preConfirm: () => removeOrQueue({ kind, entity: selected, day }), // no signal: kept on this device, done later
     })
     if (!res.confirmed) return
     setMine((m) => {
@@ -153,7 +167,7 @@ export default function EvaluateForm({ profile }) {
       return next
     })
     refreshHistory()
-    toast('ok', `Removed your score for ${selected.name} on ${dayName.toLowerCase()}.`)
+    toast('ok', res.value?.queued ? `No signal. The removal of ${selected.name} will happen when you are back online.` : `Removed your score for ${selected.name} on ${dayName.toLowerCase()}.`)
     setSelected(null)
     window.scrollTo({ top: 0 })
   }
@@ -440,7 +454,7 @@ export default function EvaluateForm({ profile }) {
                       tint={ev ? 'bg-emerald-200 dark:bg-emerald-500/40' : undefined}
                       stripText={
                         ev
-                          ? `${fmt(evTotal)} / ${TOTAL_MAX}`
+                          ? `${fmt(evTotal)} / ${TOTAL_MAX}${isQueued(outbox, kind.id, s.id, day) ? ' · waiting to sync' : ''}`
                           : avg.days
                             ? `Average ${fmt(avg.percent)}% · ${avg.days} day${avg.days === 1 ? '' : 's'}`
                             : locked

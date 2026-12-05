@@ -11,8 +11,26 @@ const listeners = new Set()
 export const onDataChanged = (fn) => (listeners.add(fn), () => listeners.delete(fn))
 const emitChanged = () => listeners.forEach((fn) => fn())
 
+/**
+ * Thrown when a request could not reach the server (no signal, timeout) or must wait for the login to refresh.
+ * Nothing was refused: the same request is safe to try again later, which is what the offline queue does.
+ */
+export class NetworkError extends Error {
+  constructor(message = 'You appear to be offline.') {
+    super(message)
+    this.name = 'NetworkError'
+  }
+}
+const NETWORK_TEXT = /failed to fetch|networkerror|network request failed|load failed|fetch failed|network error|err_internet|timed out|timeout|aborted/i
+const EXPIRED_LOGIN = /jwt (is )?expired|invalid jwt/i
+/** True when the failure is "could not reach the server" rather than "the server said no". */
+export const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false
+export const looksUnreachable = (error) => isOffline() || (!error?.code && NETWORK_TEXT.test(error?.message ?? ''))
+
 function fail(error, fallback) {
   if (error) console.error(error.code || '', error.message)
+  if (looksUnreachable(error)) throw new NetworkError('You appear to be offline. Check your connection and try again.')
+  if (error?.code === 'PGRST301' || EXPIRED_LOGIN.test(error?.message ?? '')) throw new NetworkError('Your login is refreshing. Try again in a moment.')
   throw new Error(fallback)
 }
 
@@ -196,9 +214,9 @@ export async function listMyHistory(kind, sinceDay) {
   return byEntity
 }
 
-export async function saveEvaluation({ kind, entityId, day, scores, comment }) {
-  const uid = getAuth().session?.user.id
-  const values = { comment: comment.trim().slice(0, COMMENT_MAX) || null }
+/** Checks and rounds one evaluation's scores. Throws a plain Error naming the problem. Used before saving AND before queuing. */
+export function buildEvaluationValues(kind, scores, comment) {
+  const values = { comment: String(comment ?? '').trim().slice(0, COMMENT_MAX) || null }
   for (const c of kind.criteria) {
     const v = Number(scores[c.key])
     if (scores[c.key] === '' || !Number.isFinite(v) || v < 0 || v > c.max) {
@@ -206,6 +224,12 @@ export async function saveEvaluation({ kind, entityId, day, scores, comment }) {
     }
     values[c.key] = Math.round(v * 100) / 100
   }
+  return values
+}
+
+export async function saveEvaluation({ kind, entityId, day, scores, comment }) {
+  const uid = getAuth().session?.user.id
+  const values = buildEvaluationValues(kind, scores, comment)
   const row = { [kind.fk]: entityId, supervisor_id: uid, score_date: day, ...values }
   const table = () => supabase.from(kind.evalTable)
 

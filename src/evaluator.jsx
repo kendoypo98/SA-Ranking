@@ -5,9 +5,15 @@ import { StrictMode } from 'react'
 import EvaluatorApp from './EvaluatorApp.jsx'
 import { initAuth } from './auth.js'
 import { initTheme } from './theme.js'
+import { initOffline } from './offline.js'
 
 initTheme()
 initAuth()
+initOffline()
+// Offline: keep the page itself available when the signal drops (see public/sw.js). Production only.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}))
+}
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <EvaluatorApp />

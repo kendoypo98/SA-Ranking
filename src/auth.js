@@ -23,11 +23,17 @@ function set(patch) {
  */
 export async function loadProfile(session, client = supabase) {
   if (!session) return null
+  // The last good profile is remembered on this device (wiped at sign-out), so the page still opens without signal.
+  const key = `sa-cache:${session.user.id}:profile`
+  const saved = () => { try { return JSON.parse(localStorage.getItem(key)) } catch { return null } }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false && saved()) return saved()
   const ask = (cols) => client.from('profiles').select(cols).eq('id', session.user.id).maybeSingle()
   const full = await ask('id, full_name, role, can_create_evaluators')
-  if (!full.error) return full.data ?? null
-  const basic = await ask('id, full_name, role')
-  return basic.data ?? null
+  let profile
+  if (!full.error) profile = full.data ?? null
+  else profile = (await ask('id, full_name, role')).data ?? null
+  if (profile) { try { localStorage.setItem(key, JSON.stringify(profile)) } catch { /* ignore */ } }
+  return profile ?? saved()
 }
 
 export async function initAuth() {

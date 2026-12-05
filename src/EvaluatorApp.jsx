@@ -4,6 +4,7 @@ import { useAuth, useRoute } from './hooks.js'
 import { startActivity, stopActivity } from './activity.js'
 import Shell from './Shell.jsx'
 import AuthLayout from './AuthLayout.jsx'
+import OfflineBar from './OfflineBar.jsx'
 import Evaluate from './views/Evaluate.jsx'
 import Import from './views/Import.jsx'
 import Manage from './views/Manage.jsx'
@@ -55,6 +56,7 @@ export default function EvaluatorApp() {
           You are using a temporary password. Tap here to choose your own in Settings.
         </a>
       )}
+      <OfflineBar />
       <View />
     </Shell>
   )

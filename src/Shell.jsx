@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { LogOut, Moon, Sun } from 'lucide-react'
-import { signOut } from './auth.js'
+import { confirmSignOut } from './offline.js'
 import { currentTheme, toggleTheme } from './theme.js'
 import { useAuth } from './hooks.js'
 import Logo from './Logo.jsx'
@@ -46,7 +46,7 @@ function Account() {
       </span>
       <button
         type="button"
-        onClick={() => signOut()}
+        onClick={confirmSignOut}
         aria-label="Sign out"
         className="flex min-h-10 items-center gap-2 rounded-full px-3 text-sm font-semibold text-white/80 transition-colors hover:bg-white/10 hover:text-white"
       >
