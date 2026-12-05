@@ -6,6 +6,7 @@ import { useAuth } from './hooks.js'
 import Logo from './Logo.jsx'
 import { NotificationBell } from './ActivityFeed.jsx'
 import { HistoryHost } from './HistoryDialog.jsx'
+import { SwalHost } from './Swal.jsx'
 import { Avatar, Toaster, cx } from './ui.jsx'
 
 export const SITE_NAME = 'Student Assistant Evaluation'
@@ -138,6 +139,7 @@ export default function Shell({ tabs = [], route, account = false, children }) {
       )}
 
       {account && <HistoryHost />}
+      <SwalHost />
       <Toaster />
     </div>
   )

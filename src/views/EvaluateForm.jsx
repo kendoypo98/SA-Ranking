@@ -4,6 +4,7 @@ import { COMMENT_MAX, KINDS, TOTAL_MAX, bandOf, totalOf } from '../criteria.js'
 import { addDays, dayLabel, isoDay, newestFirst, previousBefore, summarize } from '../scoring.js'
 import { listEntities, listMyEvaluations, listMyHistory, removeEvaluation, saveEvaluation } from '../api.js'
 import { toast } from '../toast.js'
+import { swal } from '../swal.js'
 import { Avatar, Bar, Button, Card, DateField, EmptyState, Notice, PageHeader, Pager, Segmented, SortSelect, cx, inputCls, tone, usePaging } from '../ui.jsx'
 import PeerCard from '../PeerCard.jsx'
 import ProgressList from '../ProgressList.jsx'
@@ -42,7 +43,7 @@ export default function EvaluateForm({ profile }) {
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('all')
   const [sort, setSort] = useState('name-asc')
-  const [confirmRemove, setConfirmRemove] = useState(false)
+  const [baseline, setBaseline] = useState('') // what the form held when it opened, to tell if anything changed
 
   const refreshHistory = useCallback(
     () => listMyHistory(kind, addDays(today, -HISTORY_DAYS)).then(setHistory).catch(() => {}),
@@ -77,13 +78,15 @@ export default function EvaluateForm({ profile }) {
   const scored = kind.criteria.filter((c) => isValidScore(scores[c.key], c.max)).length
   const complete = scored === kind.criteria.length
   const total = totalOf(kind, scores)
+  const dirty = JSON.stringify({ scores, comment }) !== baseline
 
   function open(entity) {
     const prev = mine[entity.id]
-    setScores(prev ? Object.fromEntries(kind.criteria.map((c) => [c.key, String(Number(prev[c.key]))])) : blank(kind))
+    const start = prev ? Object.fromEntries(kind.criteria.map((c) => [c.key, String(Number(prev[c.key]))])) : blank(kind)
+    setScores(start)
     setComment(prev?.comment ?? '')
+    setBaseline(JSON.stringify({ scores: start, comment: prev?.comment ?? '' }))
     setFormError(null)
-    setConfirmRemove(false)
     setSelected(entity)
     window.scrollTo({ top: 0 })
   }
@@ -133,31 +136,41 @@ export default function EvaluateForm({ profile }) {
   const [boardOpenId, setBoardOpenId] = useState(null)
   const boardOpen = board.rows.find((r) => r.id === boardOpenId) ?? null
 
-  // Two taps: the first arms the button, the second removes only THIS supervisor's score for the day.
+  // Removes only THIS evaluator's score for the day, after a SWAL confirmation (spinner while it runs).
   async function remove() {
-    if (!confirmRemove) {
-      setConfirmRemove(true)
-      setTimeout(() => setConfirmRemove(false), 4000)
-      return
-    }
-    setSaving(true)
-    try {
-      await removeEvaluation({ kind, entityId: selected.id, day })
-      setMine((m) => {
-        const next = { ...m }
-        delete next[selected.id]
-        return next
+    const res = await swal.fire({
+      icon: 'danger',
+      title: 'Remove this score?',
+      text: `Your score for ${selected.name} on ${dayName.toLowerCase()} will be deleted. Other evaluators' scores are not affected.`,
+      confirmText: 'Yes, remove',
+      cancelText: 'Keep it',
+      preConfirm: () => removeEvaluation({ kind, entityId: selected.id, day }),
+    })
+    if (!res.confirmed) return
+    setMine((m) => {
+      const next = { ...m }
+      delete next[selected.id]
+      return next
+    })
+    refreshHistory()
+    toast('ok', `Removed your score for ${selected.name} on ${dayName.toLowerCase()}.`)
+    setSelected(null)
+    window.scrollTo({ top: 0 })
+  }
+
+  // Leaving the form with typed-but-unsaved changes asks first.
+  async function leave() {
+    if (dirty) {
+      const discard = await swal.confirm({
+        icon: 'warning',
+        title: 'Discard your changes?',
+        text: 'You typed scores or remarks that are not saved yet.',
+        confirmText: 'Discard',
+        cancelText: 'Keep editing',
       })
-      refreshHistory()
-      toast('ok', `Removed your score for ${selected.name} on ${dayName.toLowerCase()}.`)
-      setSelected(null)
-      window.scrollTo({ top: 0 })
-    } catch (err) {
-      setFormError(err.message)
-    } finally {
-      setSaving(false)
-      setConfirmRemove(false)
+      if (!discard) return
     }
+    setSelected(null)
   }
 
   /* ---------- scoring form ---------- */
@@ -170,7 +183,7 @@ export default function EvaluateForm({ profile }) {
       <form onSubmit={submit} className="pb-28 sm:pb-24">
         <button
           type="button"
-          onClick={() => setSelected(null)}
+          onClick={leave}
           className="-ml-2 mb-4 flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
         >
           <ArrowLeft className="size-4" aria-hidden="true" /> All {kind.plural}
@@ -266,17 +279,9 @@ export default function EvaluateForm({ profile }) {
               </div>
             </div>
             {mine[selected.id] && (
-              <Button
-                type="button"
-                size="lg"
-                variant="secondary"
-                disabled={saving}
-                onClick={remove}
-                aria-label={confirmRemove ? 'Tap again to remove this score' : 'Remove this score'}
-                className={cx(confirmRemove ? '!bg-rose-600 !text-white !ring-rose-600 hover:!bg-rose-500' : 'text-rose-600 dark:text-rose-400')}
-              >
+              <Button type="button" size="lg" variant="secondary" disabled={saving} onClick={remove} aria-label="Remove this score" className="text-rose-600 dark:text-rose-400">
                 <Trash2 className="size-4" aria-hidden="true" />
-                <span className="hidden sm:inline">{confirmRemove ? 'Tap again to remove' : 'Remove score'}</span>
+                <span className="hidden sm:inline">Remove score</span>
               </Button>
             )}
             <Button size="lg" disabled={!complete} loading={saving}>

@@ -4,6 +4,7 @@ import { changeEmail, changeName, changePassword, signOut, signOutEverywhere } f
 import { describeLimit } from '../session.js'
 import { useAuth } from '../hooks.js'
 import { toast } from '../toast.js'
+import { swal } from '../swal.js'
 import { Avatar, Button, Card, Field, Notice, PageHeader, cx, inputCls } from '../ui.jsx'
 import Gate from './Gate.jsx'
 
@@ -161,6 +162,14 @@ function Sessions({ session }) {
     : null
 
   async function everywhere() {
+    const yes = await swal.confirm({
+      icon: 'warning',
+      title: 'Sign out of all devices?',
+      text: 'Everyone using your account, including this device, will be signed out and will need to sign in again.',
+      confirmText: 'Sign out everywhere',
+      cancelText: 'Cancel',
+    })
+    if (!yes) return
     setBusy(true)
     try {
       await signOutEverywhere()

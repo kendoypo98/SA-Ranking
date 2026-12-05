@@ -4,6 +4,7 @@ import { KINDS } from '../criteria.js'
 import { cleanName, deleteEntity, listEntities, renameEntity, setEntityActive } from '../api.js'
 import { toast } from '../toast.js'
 import { useAuth } from '../hooks.js'
+import { swal } from '../swal.js'
 import { Avatar, Button, Card, EmptyState, PageHeader, Pager, Segmented, SortSelect, Switch, cx, inputCls, usePaging } from '../ui.jsx'
 import Gate from './Gate.jsx'
 
@@ -29,7 +30,6 @@ function ManageLists() {
   const [status, setStatus] = useState('all') // all | active | inactive
   const [sort, setSort] = useState('name-asc')
   const [editing, setEditing] = useState(null) // { id, name }
-  const [confirm, setConfirm] = useState(null) // id awaiting delete confirmation
   const [busy, setBusy] = useState(false)
   const [switching, setSwitching] = useState(null) // id whose active switch is being saved
 
@@ -44,7 +44,6 @@ function ManageLists() {
   useEffect(() => {
     setItems(null)
     setEditing(null)
-    setConfirm(null)
     setQ('')
     setStatus('all')
     reload()
@@ -92,17 +91,19 @@ function ManageLists() {
     }
   }
 
-  async function remove(item) {
-    setBusy(true)
-    try {
-      await deleteEntity(kind, item.id)
+  async function askDelete(item) {
+    setEditing(null)
+    const res = await swal.fire({
+      icon: 'danger',
+      title: `Delete “${item.name}”?`,
+      text: 'This also deletes every score recorded for them and cannot be undone. To just hide the name, switch it off instead.',
+      confirmText: 'Yes, delete',
+      cancelText: 'Keep',
+      preConfirm: () => deleteEntity(kind, item.id), // spinner while it runs; a failure is shown inside the pop-up
+    })
+    if (res.confirmed) {
       toast('ok', `Deleted ${item.name}.`)
-      setConfirm(null)
-      await reload()
-    } catch (err) {
-      toast('error', err.message)
-    } finally {
-      setBusy(false)
+      reload()
     }
   }
 
@@ -198,31 +199,19 @@ function ManageLists() {
                       onChange={() => toggle(item)}
                       label={`${item.active ? 'Deactivate' : 'Reactivate'} ${item.name}`}
                     />
-                    <button type="button" onClick={() => (setConfirm(null), setEditing({ id: item.id, name: item.name }))} aria-label={`Edit ${item.name}`} className="grid size-10 place-items-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+                    <button type="button" onClick={() => setEditing({ id: item.id, name: item.name })} aria-label={`Edit ${item.name}`} className="grid size-10 place-items-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
                       <Pencil className="size-4" />
                     </button>
                     {isAdmin && (
                       <button
                         type="button"
-                        onClick={() => (setEditing(null), setConfirm(confirm === item.id ? null : item.id))}
+                        onClick={() => askDelete(item)}
                         aria-label={`Delete ${item.name}`}
-                        aria-expanded={confirm === item.id}
                         className="grid size-10 place-items-center rounded-xl text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
                       >
                         <Trash2 className="size-4" />
                       </button>
                     )}
-                  </div>
-                )}
-
-                {confirm === item.id && (
-                  <div role="alert" className="mt-3 rounded-xl bg-rose-50 p-3.5 text-sm text-rose-900 dark:bg-rose-950/50 dark:text-rose-200">
-                    <p className="font-semibold">Delete “{item.name}”?</p>
-                    <p className="mt-1">This also deletes every score recorded for them and cannot be undone. To just hide the name, switch it off instead.</p>
-                    <div className="mt-3 flex gap-2">
-                      <Button size="sm" loading={busy} onClick={() => remove(item)} className="!bg-rose-600 hover:!bg-rose-500">Yes, delete</Button>
-                      <Button size="sm" variant="secondary" onClick={() => setConfirm(null)}>Keep</Button>
-                    </div>
                   </div>
                 )}
               </li>

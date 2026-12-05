@@ -4,6 +4,7 @@ import { KIND_LIST } from '../criteria.js'
 import { addEntity, cleanName, importNames, listEntities } from '../api.js'
 import { readWorkbook } from '../importXlsx.js'
 import { toast } from '../toast.js'
+import { swal } from '../swal.js'
 import { Button, Card, Field, Notice, PageHeader, cx, inputCls } from '../ui.jsx'
 import Gate from './Gate.jsx'
 
@@ -168,7 +169,7 @@ function ImportTool() {
         const r = await importNames(k, parsed[k.id])
         done.push(`${r.added} ${r.added === 1 ? k.singular : k.plural}`)
       }
-      toast('ok', `Imported ${done.join(' and ')}.`)
+      swal.success({ title: 'Import complete', text: `Added ${done.join(' and ')}.`, timer: 2800 })
       setParsed(null)
       await refresh()
     } catch (e) {
