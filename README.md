@@ -1,19 +1,31 @@
-# SA Ranking — Student Assistant performance leaderboard
+# Student Assistant Evaluation
 
-Supervisors rate Student Assistants (SAs) on 6 criteria with 1–5 stars. A public leaderboard shows the ranking and a per-criterion breakdown. React powers sign-in and the rating form; Vue powers the leaderboard and admin panel; Supabase stores the data.
+Supervisors score Student Assistants (SAs) and laboratories using the ITO evaluation sheet (`ITO_SA_Evaluation_Format.xlsx`): every criterion is scored in **points up to its maximum** and the six criteria add up to **100**. A public leaderboard shows the ranking and a per-criterion breakdown. Built with React, Tailwind CSS and Lucide icons (light and dark themes, mobile-first); Supabase stores the data.
 
-## How scoring works
-Each supervisor's score = average of their 6 star ratings. Overall = average of all supervisors' scores (every supervisor counts equally). Ties break by how many supervisors rated. One rating per supervisor, student and month; saving again updates it.
+## Two pages
+- **`/` – Leaderboard** (public, for the student assistants): the ranking only (Student Assistants and Laboratories). No sign-in, no links to anything else.
+- **`/evaluator`** (supervisors and admin; locally `/evaluator.html`): sign in, score, import, settings. Ratings feed the leaderboard through the same Supabase database. Share this link only with supervisors.
+  - **Evaluate**: score students (Best Student Assistant) or laboratories (Best in Laboratory). The month picker lists the current month and every earlier month the supervisor has scored, so they can go back and correct a score. New scores can only be created for the current month.
+  - **Import**: upload the ITO Excel file; names are read from column B of the "Best Student Assistant" and "Best in Laboratory" sheets (nothing is uploaded, it is read in the browser). Names already on the list are skipped. Replace the template's "Laboratory 1-6" placeholders with real names before importing.
+  - **Admin** (admin only): deactivate or reactivate students and laboratories, and track each supervisor's progress.
+  - **Settings**: account details and change password.
+
+## Scoring
+Best Student Assistant (100): Punctuality and attendance 20 · Responsibility in monitoring each class 20 · Accuracy and timely submission of Computer Room Report and Laboratory Status Report 20 · Handling of equipment and troubleshooting 15 · Professionalism and conduct 15 · Initiative and teamwork 10.
+
+Best in Laboratory (100): Cleanliness and orderliness 20 · Condition and functionality of computers and equipment 20 · Laboratory Status Report 20 · Computer Room Report 20 · Timely reporting of issues, damages or missing items 10 · Safety and security 10.
+
+Each supervisor's score = the sum of their six points. Overall = average of all supervisors' totals (every supervisor counts equally). Ties break by how many supervisors scored. One score per supervisor, item and month; saving again updates it.
 
 ## Roles
-- **Supervisor** (3 accounts): rates students; sees only their own ratings.
-- **Admin** (you): adds or deactivates students and tracks progress; cannot rate.
+- **Supervisor** (3 accounts): scores students and laboratories, imports the lists; sees only their own scores.
+- **Admin** (you): deactivates students and laboratories and tracks progress; cannot score.
 - **Everyone (no login)**: sees the leaderboard (aggregates only; no comments, no supervisor names).
 
 ## Setup (about 15 minutes)
 
 1. **Create a Supabase project** at supabase.com (free tier is fine).
-2. **Run the schema**: Dashboard → SQL Editor → paste `supabase/schema.sql` → Run.
+2. **Run the schema**: Dashboard → SQL Editor → paste `supabase/schema.sql` → Run. (Running it again on an older install upgrades it; the old 1–5 star ratings are replaced because they cannot be converted to points.)
 3. **Auth settings** (Authentication → Sign In / Providers → Email): turn **off** "Allow new users to sign up". Turn on leaked-password protection and require a minimum length of 10. Consider enabling MFA.
 4. **Invite users**: Authentication → Users → Invite user. Invite your 3 supervisors and yourself.
 5. **Promote yourself to admin** (SQL Editor):

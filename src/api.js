@@ -1,8 +1,9 @@
 // All database access lives here. Row Level Security in the database is the real gatekeeper;
 // these helpers just shape requests and keep error messages free of internals.
+// Every function takes a `kind` from KINDS (student or lab) so both evaluations share one code path.
 import { supabase } from './supabase.js'
 import { getAuth } from './auth.js'
-import { CRITERIA, COMMENT_MAX } from './criteria.js'
+import { COMMENT_MAX } from './criteria.js'
 
 // Lightweight "data changed" signal so the leaderboard refreshes after a save.
 const listeners = new Set()
@@ -14,75 +15,129 @@ function fail(error, fallback) {
   throw new Error(fallback)
 }
 
+export const cleanName = (s) => String(s ?? '').trim().replace(/\s+/g, ' ')
+const nameKey = (s) => cleanName(s).toLowerCase()
+
 // ---------- public ----------
-export async function fetchLeaderboard(period) {
-  const { data, error } = await supabase.rpc('leaderboard', { p_period: period || null })
+export async function fetchLeaderboard(kind, period) {
+  const { data, error } = await supabase.rpc(kind.rpc, { p_period: period || null })
   if (error) fail(error, 'Could not load the leaderboard. Please try again.')
   return (data ?? []).map((r) => ({
     rank: Number(r.rank),
-    studentId: r.student_id,
-    name: r.full_name,
+    id: r[kind.fk],
+    name: r[kind.nameColumn],
     overall: Number(r.overall),
-    criteria: Object.fromEntries(CRITERIA.map((c) => [c.key, Number(r[`avg_${c.key}`])])),
+    scores: Object.fromEntries(kind.criteria.map((c) => [c.key, Number(r[`avg_${c.key}`])])),
     raters: Number(r.raters),
     raterTotal: Number(r.rater_total),
   }))
 }
 
-// ---------- supervisors ----------
-export async function listActiveStudents() {
-  const { data, error } = await supabase.from('students').select('id, full_name').eq('active', true).order('full_name')
-  if (error) fail(error, 'Could not load students.')
-  return data
+// ---------- students and laboratories ----------
+export async function listEntities(kind, { activeOnly = false } = {}) {
+  let q = supabase.from(kind.entityTable).select(`id, ${kind.nameColumn}, active, created_at`).order(kind.nameColumn)
+  if (activeOnly) q = q.eq('active', true)
+  const { data, error } = await q
+  if (error) fail(error, `Could not load ${kind.plural}.`)
+  return data.map((r) => ({ id: r.id, name: r[kind.nameColumn], active: r.active, created_at: r.created_at }))
 }
 
-export async function listMyEvaluations(period) {
-  const uid = getAuth().session?.user.id
-  const cols = ['student_id', 'comment', ...CRITERIA.map((c) => c.key)].join(',')
-  const { data, error } = await supabase.from('evaluations').select(cols).eq('supervisor_id', uid).eq('period', period)
-  if (error) fail(error, 'Could not load your ratings.')
-  return Object.fromEntries(data.map((r) => [r.student_id, r]))
+export async function addEntity(kind, name) {
+  const n = cleanName(name)
+  if (!n || n.length > 80) throw new Error('Enter a name up to 80 characters.')
+  const { error } = await supabase.from(kind.entityTable).insert({ [kind.nameColumn]: n })
+  if (error) fail(error, error.code === '23505' ? `“${n}” is already on the list.` : `Could not add the ${kind.singular}.`)
+  emitChanged()
 }
 
-export async function saveEvaluation({ studentId, period, ratings, comment }) {
-  const uid = getAuth().session?.user.id
-  const row = { student_id: studentId, supervisor_id: uid, period, comment: comment.trim().slice(0, COMMENT_MAX) || null }
-  for (const c of CRITERIA) {
-    const v = Number(ratings[c.key])
-    if (!Number.isInteger(v) || v < 1 || v > 5) throw new Error('Please rate every criterion from 1 to 5 stars.')
-    row[c.key] = v
+/** Adds only the names that are not already on the list (any case). Returns what happened. */
+export async function importNames(kind, names) {
+  const existing = new Set((await listEntities(kind)).map((e) => nameKey(e.name)))
+  const seen = new Set()
+  const fresh = []
+  for (const raw of names) {
+    const n = cleanName(raw)
+    const k = nameKey(n)
+    if (!n || n.length > 80 || seen.has(k)) continue
+    seen.add(k)
+    if (!existing.has(k)) fresh.push(n)
   }
-  const { error } = await supabase.from('evaluations').upsert(row, { onConflict: 'student_id,supervisor_id,period' })
+  for (let i = 0; i < fresh.length; i += 100) {
+    const rows = fresh.slice(i, i + 100).map((n) => ({ [kind.nameColumn]: n }))
+    const { error } = await supabase.from(kind.entityTable).insert(rows)
+    if (error) fail(error, 'Could not save the import. Nothing after this point was added; try again.')
+  }
+  if (fresh.length) emitChanged()
+  return { added: fresh.length, skipped: names.length - fresh.length }
+}
+
+export async function renameEntity(kind, id, name) {
+  const n = cleanName(name)
+  if (!n || n.length > 80) throw new Error('Enter a name up to 80 characters.')
+  const { error } = await supabase.from(kind.entityTable).update({ [kind.nameColumn]: n }).eq('id', id)
+  if (error) fail(error, error.code === '23505' ? `“${n}” is already on the list.` : 'Could not rename. Please try again.')
+  emitChanged()
+}
+
+/** Permanently removes the name AND every score recorded for it (database cascade). */
+export async function deleteEntity(kind, id) {
+  const { error } = await supabase.from(kind.entityTable).delete().eq('id', id)
+  if (error) fail(error, `Could not delete the ${kind.singular}.`)
+  emitChanged()
+}
+
+export async function setEntityActive(kind, id, active) {
+  const { error } = await supabase.from(kind.entityTable).update({ active }).eq('id', id)
+  if (error) fail(error, `Could not update the ${kind.singular}.`)
+  emitChanged()
+}
+
+// ---------- supervisors ----------
+export async function listMyEvaluations(kind, period) {
+  const uid = getAuth().session?.user.id
+  const cols = [kind.fk, 'comment', ...kind.criteria.map((c) => c.key)].join(',')
+  const { data, error } = await supabase.from(kind.evalTable).select(cols).eq('supervisor_id', uid).eq('period', period)
+  if (error) fail(error, 'Could not load your ratings.')
+  return Object.fromEntries(data.map((r) => [r[kind.fk], r]))
+}
+
+/** Every month this supervisor has rated something in (either evaluation), newest first. */
+export async function myPeriods() {
+  const uid = getAuth().session?.user.id
+  const [a, b] = await Promise.all([
+    supabase.from('evaluations').select('period').eq('supervisor_id', uid),
+    supabase.from('lab_evaluations').select('period').eq('supervisor_id', uid),
+  ])
+  if (a.error || b.error) fail(a.error || b.error, 'Could not load your earlier months.')
+  return [...new Set([...a.data, ...b.data].map((r) => r.period))].sort().reverse()
+}
+
+export async function saveEvaluation({ kind, entityId, period, scores, comment }) {
+  const uid = getAuth().session?.user.id
+  const row = {
+    [kind.fk]: entityId,
+    supervisor_id: uid,
+    period,
+    comment: comment.trim().slice(0, COMMENT_MAX) || null,
+  }
+  for (const c of kind.criteria) {
+    const v = Number(scores[c.key])
+    if (scores[c.key] === '' || !Number.isFinite(v) || v < 0 || v > c.max) {
+      throw new Error(`Enter a score from 0 to ${c.max} for every criterion.`)
+    }
+    row[c.key] = Math.round(v * 100) / 100
+  }
+  const { error } = await supabase.from(kind.evalTable).upsert(row, { onConflict: `${kind.fk},supervisor_id,period` })
   if (error) fail(error, 'Could not save. Check your connection and try again.')
   emitChanged()
   return row
 }
 
 // ---------- admin ----------
-export async function listAllStudents() {
-  const { data, error } = await supabase.from('students').select('id, full_name, active').order('full_name')
-  if (error) fail(error, 'Could not load students.')
-  return data
-}
-
-export async function addStudent(name) {
-  const full_name = name.trim().replace(/\s+/g, ' ')
-  if (!full_name || full_name.length > 80) throw new Error('Enter a name up to 80 characters.')
-  const { error } = await supabase.from('students').insert({ full_name })
-  if (error) fail(error, 'Could not add the student.')
-  emitChanged()
-}
-
-export async function setStudentActive(id, active) {
-  const { error } = await supabase.from('students').update({ active }).eq('id', id)
-  if (error) fail(error, 'Could not update the student.')
-  emitChanged()
-}
-
-export async function ratingProgress(period) {
+export async function ratingProgress(kind, period) {
   const [sup, evs] = await Promise.all([
     supabase.from('profiles').select('id, full_name').eq('role', 'supervisor').order('full_name'),
-    supabase.from('evaluations').select('supervisor_id, student_id').eq('period', period),
+    supabase.from(kind.evalTable).select('supervisor_id').eq('period', period),
   ])
   if (sup.error || evs.error) fail(sup.error || evs.error, 'Could not load progress.')
   return sup.data.map((s, i) => ({

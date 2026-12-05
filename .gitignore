@@ -4,3 +4,7 @@ dist
 .env.*
 !.env.example
 .netlify
+
+# Real student names (personal data) and local tooling: keep out of the repo
+*.xlsx
+.claude/

@@ -4,38 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="description" content="Student Assistant performance ratings and a transparent leaderboard." />
-    <meta name="theme-color" content="#0f766e" />
+    <meta name="theme-color" content="#4f46e5" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
-    <title>SA Ranking · Student Assistant Performance</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M16 6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L16 20.9l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z' fill='%23fff'/%3E%3C/svg%3E" />
+    <title>Student Assistant Evaluation</title>
   </head>
   <body>
-    <a class="skip" href="#main">Skip to content</a>
-
-    <header class="topbar">
-      <div class="brand">
-        <svg class="logo" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z" />
-        </svg>
-        <span>SA Ranking</span>
-      </div>
-      <nav class="tabs" aria-label="Sections">
-        <a href="#leaderboard" data-tab="leaderboard">Leaderboard</a>
-        <a href="#evaluate" data-tab="evaluate">Evaluate</a>
-        <a href="#admin" data-tab="admin" hidden>Admin</a>
-      </nav>
-      <button id="signout" class="btn ghost small" type="button" hidden>Sign out</button>
-    </header>
-
-    <main id="main" tabindex="-1">
-      <section id="leaderboard" data-view></section>
-      <section id="evaluate" data-view hidden></section>
-      <section id="admin" data-view hidden></section>
-    </main>
-
-    <footer class="foot">
-      <small>Ratings are 1–5 stars per criterion. Scores are averaged fairly across all supervisors.</small>
-    </footer>
-
-    <script type="module" src="/src/main.js"></script>
+    <div id="root"></div>
+    <noscript>This app needs JavaScript to run.</noscript>
+    <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

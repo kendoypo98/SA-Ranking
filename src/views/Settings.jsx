@@ -1,0 +1,243 @@
+import { useState } from 'react'
+import { AtSign, Check, Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck, UserRound } from 'lucide-react'
+import { changeEmail, changeName, changePassword } from '../auth.js'
+import { useAuth } from '../hooks.js'
+import { toast } from '../toast.js'
+import { Avatar, Button, Card, Field, Notice, PageHeader, cx, inputCls } from '../ui.jsx'
+import Gate from './Gate.jsx'
+
+const MIN = 10
+
+function PasswordField({ label, value, onChange, autoComplete, hint }) {
+  const [show, setShow] = useState(false)
+  return (
+    <Field label={label} hint={hint}>
+      <span className="relative block">
+        <Lock className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+        <input
+          className={cx(inputCls, 'pl-10 pr-12')}
+          type={show ? 'text' : 'password'}
+          autoComplete={autoComplete}
+          required
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <button
+          type="button"
+          onClick={() => setShow((s) => !s)}
+          aria-label={show ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+          aria-pressed={show}
+          className="absolute right-1 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+        >
+          {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+        </button>
+      </span>
+    </Field>
+  )
+}
+
+function Rule({ ok, children }) {
+  return (
+    <li className={cx('flex items-center gap-2 text-xs font-medium', ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400')}>
+      <span className={cx('grid size-4 place-items-center rounded-full', ok ? 'bg-emerald-100 dark:bg-emerald-950' : 'bg-slate-100 dark:bg-slate-800')}>
+        {ok && <Check className="size-3" aria-hidden="true" />}
+      </span>
+      {children}
+    </li>
+  )
+}
+
+function SectionTitle({ icon: Icon, title, children }) {
+  return (
+    <div className="flex items-center gap-3">
+      <span className="grid size-10 place-items-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-300">
+        <Icon className="size-5" aria-hidden="true" />
+      </span>
+      <div>
+        <h2 className="text-lg font-bold">{title}</h2>
+        <p className="text-sm text-slate-600 dark:text-slate-400">{children}</p>
+      </div>
+    </div>
+  )
+}
+
+function ChangeName({ profile }) {
+  const [name, setName] = useState(profile.full_name)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const clean = name.trim().replace(/\s+/g, ' ')
+  const changed = clean !== '' && clean !== profile.full_name
+
+  async function submit(e) {
+    e.preventDefault()
+    if (!changed || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      await changeName(clean)
+      toast('ok', 'Your name was updated.')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card className="p-5 sm:p-6">
+      <SectionTitle icon={UserRound} title="Name">This is the name shown in the app.</SectionTitle>
+      <form onSubmit={submit} className="mt-5 max-w-md space-y-4">
+        <Field label="Full name">
+          <input className={inputCls} type="text" maxLength={80} required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        {error && <Notice>{error}</Notice>}
+        <Button size="lg" disabled={!changed} loading={busy} className="w-full sm:w-auto">{busy ? 'Saving…' : 'Save name'}</Button>
+      </form>
+    </Card>
+  )
+}
+
+function ChangeEmail({ email }) {
+  const [next, setNext] = useState('')
+  const [current, setCurrent] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const [sentTo, setSentTo] = useState(null)
+  const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next.trim()) && next.trim().toLowerCase() !== email.toLowerCase()
+
+  async function submit(e) {
+    e.preventDefault()
+    if (!valid || !current || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      await changeEmail(current, next)
+      setSentTo(next.trim())
+      setNext('')
+      setCurrent('')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card className="p-5 sm:p-6">
+      <SectionTitle icon={AtSign} title="Email address">The address you sign in with.</SectionTitle>
+      <form onSubmit={submit} className="mt-5 max-w-md space-y-4">
+        <Field label="Current email"><input className={cx(inputCls, 'opacity-70')} value={email} readOnly tabIndex={-1} /></Field>
+        <Field label="New email address">
+          <input className={inputCls} type="email" inputMode="email" autoComplete="email" required value={next} onChange={(e) => setNext(e.target.value)} />
+        </Field>
+        <PasswordField label="Current password" value={current} onChange={setCurrent} autoComplete="current-password" hint="We ask for it again to protect your account." />
+        {sentTo && (
+          <Notice kind="ok">
+            We sent a confirmation link to {sentTo}. Your sign-in email changes only after you open it (check the old address too if asked).
+          </Notice>
+        )}
+        {error && <Notice>{error}</Notice>}
+        <Button size="lg" disabled={!valid || !current} loading={busy} className="w-full sm:w-auto">{busy ? 'Sending…' : 'Send confirmation'}</Button>
+      </form>
+    </Card>
+  )
+}
+
+function ChangePassword() {
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [again, setAgain] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+
+  const longEnough = next.length >= MIN
+  const differs = next !== '' && next !== current
+  const matches = next !== '' && next === again
+  const ready = current !== '' && longEnough && differs && matches
+
+  async function submit(e) {
+    e.preventDefault()
+    if (!ready || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      await changePassword(current, next)
+      toast('ok', 'Your password was changed.')
+      setCurrent('')
+      setNext('')
+      setAgain('')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card className="p-5 sm:p-6">
+      <div className="flex items-center gap-3">
+        <span className="grid size-10 place-items-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-300">
+          <KeyRound className="size-5" aria-hidden="true" />
+        </span>
+        <div>
+          <h2 className="text-lg font-bold">Change password</h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400">You will stay signed in on this device.</p>
+        </div>
+      </div>
+
+      <form onSubmit={submit} className="mt-5 max-w-md space-y-4">
+        <PasswordField label="Current password" value={current} onChange={setCurrent} autoComplete="current-password" />
+        <PasswordField label="New password" value={next} onChange={setNext} autoComplete="new-password" />
+        <PasswordField label="Confirm new password" value={again} onChange={setAgain} autoComplete="new-password" />
+
+        <ul className="space-y-1.5" aria-label="Password requirements">
+          <Rule ok={longEnough}>At least {MIN} characters</Rule>
+          <Rule ok={differs}>Different from your current password</Rule>
+          <Rule ok={matches}>Both new passwords match</Rule>
+        </ul>
+
+        {error && <Notice>{error}</Notice>}
+        <Button size="lg" disabled={!ready} loading={busy} className="w-full sm:w-auto">
+          {busy ? 'Saving…' : 'Update password'}
+        </Button>
+      </form>
+    </Card>
+  )
+}
+
+export default function Settings() {
+  const auth = useAuth()
+  return (
+    <Gate>
+      {(profile) => {
+        const email = auth.session?.user.email ?? ''
+        const name = profile.full_name || email
+        return (
+          <div className="space-y-6">
+            <PageHeader title="Settings" subtitle="Your name, email address and password." />
+            <Card className="flex flex-wrap items-center gap-4 p-5 sm:p-6">
+              <Avatar name={name} size="lg" />
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="flex items-center gap-2 text-lg font-bold">
+                  <UserRound className="size-4 text-slate-400" aria-hidden="true" />
+                  <span className="truncate">{name}</span>
+                </p>
+                <p className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
+                  <Mail className="size-4 text-slate-400" aria-hidden="true" />
+                  <span className="truncate">{email}</span>
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold capitalize text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                <ShieldCheck className="size-3.5" aria-hidden="true" />
+                {profile.role}
+              </span>
+            </Card>
+            <ChangeName key={profile.full_name} profile={profile} />
+            <ChangeEmail email={email} />
+            <ChangePassword />
+          </div>
+        )
+      }}
+    </Gate>
+  )
+}
