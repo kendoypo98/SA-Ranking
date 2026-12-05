@@ -47,6 +47,13 @@ Each supervisor's score = the sum of their six points. Overall = average of all 
 3. Site settings → Environment variables: add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. Redeploy.
 4. Tighten the CSP: in `netlify.toml` replace `https://*.supabase.co wss://*.supabase.co` with your exact project host.
 
+## Emails (password reset, email change) and "email rate limit exceeded"
+Supabase's built-in email sender is for testing only: it sends just a few emails per hour for the whole project, and changing an email address uses two (one to each address). When that runs out you see **"email rate limit exceeded"**. To fix it properly:
+1. **Set up your own email sender**: Supabase > Authentication > Emails > SMTP Settings > enable custom SMTP (Resend, Brevo, SendGrid or Gmail with an app password all work).
+2. Then raise **Authentication > Rate Limits > emails sent** (it can only be changed once custom SMTP is on).
+3. **Redirect URLs**: add `https://YOUR-SITE/evaluator` under Authentication > URL Configuration, so reset and confirmation links land on the evaluator page.
+4. "Secure email change" (Authentication > Sign In / Providers > Email) asks for confirmation from BOTH the old and the new address. Keep it on for real accounts. A demo account on a fake address (such as `@example.com`) can never confirm, so change that email directly under Authentication > Users instead.
+
 ## Security notes
 - The browser only holds the public anon/publishable key; Row Level Security in `schema.sql` enforces access. **Never** put the `service_role` / secret key in this project, in Netlify variables, or in chat.
 - Strict headers (CSP limited to this site + your exact Supabase host, HSTS, no framing, nosniff, referrer and permissions policies) are set in `netlify.toml`. No third-party scripts, fonts or trackers, and no inline scripts.

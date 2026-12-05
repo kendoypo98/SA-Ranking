@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AtSign, Check, Clock, Eye, EyeOff, KeyRound, Lock, LogOut, Mail, MonitorSmartphone, ShieldCheck, UserRound } from 'lucide-react'
 import { changeEmail, changeName, changePassword, signOut, signOutEverywhere } from '../auth.js'
 import { describeLimit } from '../session.js'
@@ -104,6 +104,12 @@ function ChangeEmail({ email }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [sentTo, setSentTo] = useState(null)
+  const [cool, setCool] = useState(0) // seconds before another email may be requested
+  useEffect(() => {
+    if (cool <= 0) return
+    const t = setTimeout(() => setCool((c) => c - 1), 1000)
+    return () => clearTimeout(t)
+  }, [cool])
   const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next.trim()) && next.trim().toLowerCase() !== email.toLowerCase()
 
   async function submit(e) {
@@ -116,8 +122,10 @@ function ChangeEmail({ email }) {
       setSentTo(next.trim())
       setNext('')
       setCurrent('')
+      setCool(60) // each change sends emails; do not let it be spammed into the provider's limit
     } catch (err) {
       setError(err.message)
+      if (err.rateLimited) setCool(300) // limit reached: pause retries instead of making it worse
     } finally {
       setBusy(false)
     }
@@ -138,7 +146,9 @@ function ChangeEmail({ email }) {
           </Notice>
         )}
         {error && <Notice>{error}</Notice>}
-        <Button size="lg" disabled={!valid || !current} loading={busy} className="w-full sm:w-auto">{busy ? 'Sending…' : 'Send confirmation'}</Button>
+        <Button size="lg" disabled={!valid || !current || cool > 0} loading={busy} className="w-full sm:w-auto">
+          {busy ? 'Sending…' : cool > 0 ? `Try again in ${Math.floor(cool / 60)}:${String(cool % 60).padStart(2, '0')}` : 'Send confirmation'}
+        </Button>
       </form>
     </Card>
   )

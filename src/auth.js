@@ -1,6 +1,7 @@
 // Tiny framework-neutral auth store shared by React (useSyncExternalStore) and Vue.
 import { supabase, configured } from './supabase.js'
 import { isIdleExpired, setRemembered, touch, watchIdle } from './session.js'
+import { emailLimitError, isEmailRateLimit } from './authErrors.js'
 
 let state = { ready: false, session: null, profile: null, recovery: false, reason: null }
 const subs = new Set()
@@ -67,8 +68,12 @@ export async function changeEmail(current, newEmail) {
   if (next.toLowerCase() === email.toLowerCase()) throw new Error('That is already your email address.')
   const { error: authError } = await supabase.auth.signInWithPassword({ email, password: current })
   if (authError) throw new Error('Your current password is not correct.')
-  const { error } = await supabase.auth.updateUser({ email: next })
-  if (error) throw new Error(error.message || 'Could not change your email address.')
+  // The confirmation link brings the user back to the evaluator page (it must be listed under Redirect URLs).
+  const { error } = await supabase.auth.updateUser({ email: next }, { emailRedirectTo: `${window.location.origin}/evaluator` })
+  if (error) {
+    if (isEmailRateLimit(error)) throw emailLimitError()
+    throw new Error(error.message || 'Could not change your email address.')
+  }
 }
 
 export async function signIn(email, password, remember = false) {
@@ -92,8 +97,11 @@ export async function signOutEverywhere() {
 }
 
 export async function sendPasswordReset(email) {
-  // Always report success so the form cannot be used to discover which emails have accounts.
-  await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin })
+  // The link must come back to the EVALUATOR page: the public leaderboard cannot finish a password reset.
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/evaluator` })
+  // Only the (account-independent) rate limit is reported. Every other outcome looks the same, so the form
+  // cannot be used to discover which emails have accounts.
+  if (error && isEmailRateLimit(error)) throw emailLimitError()
 }
 
 /** Settings > change password: re-checks the current password first, then sets the new one. */

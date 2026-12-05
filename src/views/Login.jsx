@@ -61,9 +61,11 @@ export function Login() {
     setBusy(true)
     try {
       await sendPasswordReset(email)
+      setMsg({ kind: 'ok', text: 'If that email has an account, a reset link is on its way.' })
+    } catch (err) {
+      setMsg({ kind: 'error', text: err.message })
     } finally {
       setBusy(false)
-      setMsg({ kind: 'ok', text: 'If that email has an account, a reset link is on its way.' })
     }
   }
 
