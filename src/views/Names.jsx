@@ -101,8 +101,8 @@ function NamesManager() {
       <div className="mb-4 flex flex-col gap-3 sm:flex-row">
         <label className="relative block flex-1">
           <span className="sr-only">Search</span>
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${kind.plural}`} className={cx(inputCls, 'pl-10')} />
+          <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${kind.plural}`} className='min-h-12 w-full rounded-full border-0 bg-black/[0.06] pl-11 pr-4 placeholder:text-slate-500 focus:bg-white focus:ring-2 focus:ring-neutral-900 dark:bg-white/10 dark:focus:bg-white/15 dark:focus:ring-white' />
         </label>
         <SortSelect value={sort} onChange={setSort} options={SORTS} className="w-full sm:w-48" />
       </div>

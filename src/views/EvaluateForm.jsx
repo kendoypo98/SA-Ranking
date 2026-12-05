@@ -5,6 +5,7 @@ import { currentPeriod, periodLabel } from '../periods.js'
 import { listEntities, listMyEvaluations, myPeriods, saveEvaluation } from '../api.js'
 import { toast } from '../toast.js'
 import { Avatar, Button, Card, EmptyState, Notice, PageHeader, Pager, Segmented, Select, SortSelect, cx, inputCls, tone, usePaging } from '../ui.jsx'
+import PeerCard from '../PeerCard.jsx'
 import ScoreInput, { isValidScore } from './ScoreInput.jsx'
 
 const blank = (kind) => Object.fromEntries(kind.criteria.map((c) => [c.key, '']))
@@ -265,8 +266,8 @@ export default function EvaluateForm({ profile }) {
           <div className="mb-4 flex flex-col gap-3 sm:flex-row">
             <label className="relative block flex-1">
               <span className="sr-only">Search</span>
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${kind.plural}`} className={cx(inputCls, 'pl-10')} />
+              <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${kind.plural}`} className='min-h-12 w-full rounded-full border-0 bg-black/[0.06] pl-11 pr-4 placeholder:text-slate-500 focus:bg-white focus:ring-2 focus:ring-neutral-900 dark:bg-white/10 dark:focus:bg-white/15 dark:focus:ring-white' />
             </label>
             <Segmented label="Filter" value={filter} onChange={setFilter} options={FILTERS.map(([value, label]) => ({ value, label }))} />
             <SortSelect value={sort} onChange={setSort} options={SORTS} className="w-full sm:w-48" />
@@ -275,47 +276,27 @@ export default function EvaluateForm({ profile }) {
           {visible.length === 0 ? (
             <p className="py-10 text-center text-sm text-slate-500">Nothing to show for this filter.</p>
           ) : (
-            <ul className="space-y-2.5">
-              {paging.pageItems.map((s) => {
+            <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {paging.pageItems.map((s, i) => {
                 const ev = mine[s.id]
                 const locked = !ev && !canCreate // earlier months only allow correcting what was already scored
                 const evTotal = ev ? totalOf(kind, ev) : 0
                 return (
                   <li key={s.id}>
-                    <button
-                      type="button"
-                      onClick={() => open(s)}
+                    <PeerCard
+                      index={i}
+                      name={s.name}
+                      role={kind.id === 'lab' ? 'Laboratory' : 'Student Assistant'}
+                      art={kind.id === 'lab' ? 'lab' : 'person'}
+                      topValue={ev ? fmt(evTotal) : '–'}
+                      topLabel={ev ? 'Your score' : locked ? 'Closed' : 'To score'}
+                      pct={evTotal}
+                      tint={ev ? 'bg-emerald-200 dark:bg-emerald-500/40' : undefined}
+                      stripText={ev ? `Scored · ${fmt(evTotal)} / ${TOTAL_MAX}` : locked ? `Not scored in ${monthLabel}` : 'Tap to score'}
+                      hint={ev ? 'Edit' : locked ? 'Locked' : 'Score'}
                       disabled={locked}
-                      className="group flex min-h-[72px] w-full items-center gap-3.5 rounded-2xl bg-white p-3.5 text-left shadow-sm ring-1 ring-slate-200/80 transition duration-200 enabled:hover:shadow-md enabled:hover:ring-indigo-300 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-slate-900 dark:ring-slate-800 dark:enabled:hover:ring-indigo-500/60"
-                    >
-                      {kind.id === 'lab' ? (
-                        <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-sky-500 to-indigo-500 text-white">
-                          <Monitor className="size-5" />
-                        </span>
-                      ) : (
-                        <Avatar name={s.name} />
-                      )}
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-bold">{s.name}</span>
-                        <span className="text-xs text-slate-500 dark:text-slate-400">
-                          {ev ? `Your score ${fmt(evTotal)} / ${TOTAL_MAX}` : locked ? `Not scored in ${monthLabel}` : 'Not scored yet'}
-                        </span>
-                      </span>
-                      <span
-                        className={cx(
-                          'flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold',
-                          ev
-                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                            : locked
-                              ? 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-                        )}
-                      >
-                        {ev ? <Check className="size-3" aria-hidden="true" /> : locked ? <Lock className="size-3" aria-hidden="true" /> : null}
-                        {ev ? 'Scored' : locked ? 'Closed' : 'To score'}
-                      </span>
-                      <ChevronRight className="size-5 text-slate-300 transition-transform group-enabled:group-hover:translate-x-0.5 dark:text-slate-600" aria-hidden="true" />
-                    </button>
+                      onClick={() => open(s)}
+                    />
                   </li>
                 )
               })}

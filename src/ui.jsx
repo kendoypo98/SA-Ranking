@@ -1,13 +1,14 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { AlertCircle, ArrowUpDown, CheckCircle2, ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react'
 import { dismissToast, getToasts, subscribeToasts } from './toast.js'
+import Character, { traits } from './Character.jsx'
 
 export const cx = (...a) => a.filter(Boolean).join(' ')
 
 /* ---------- buttons ---------- */
 const VARIANTS = {
   primary:
-    'bg-indigo-600 text-white shadow-sm shadow-indigo-600/25 hover:bg-indigo-500 active:bg-indigo-700 disabled:bg-indigo-600/50 disabled:shadow-none',
+    'bg-neutral-900 text-white shadow-sm hover:bg-neutral-700 active:bg-black disabled:bg-neutral-900/40 disabled:shadow-none dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200 dark:disabled:bg-white/40',
   secondary:
     'bg-white text-slate-700 ring-1 ring-inset ring-slate-300 hover:bg-slate-50 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-700 dark:hover:bg-slate-700 disabled:opacity-50',
   ghost: 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 disabled:opacity-50',
@@ -19,7 +20,7 @@ export function Button({ variant = 'primary', size = 'md', loading, className, c
     <button
       disabled={disabled || loading}
       className={cx(
-        'inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-colors duration-200 disabled:cursor-not-allowed',
+        'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-colors duration-200 disabled:cursor-not-allowed',
         VARIANTS[variant],
         SIZES[size],
         className,
@@ -37,7 +38,7 @@ export function Card({ className, children, ...rest }) {
   return (
     <div
       className={cx(
-        'rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/80 dark:bg-slate-900 dark:ring-slate-800',
+        'rounded-[26px] bg-white shadow-sm ring-1 ring-black/5 dark:bg-neutral-900 dark:ring-white/10',
         className,
       )}
       {...rest}
@@ -51,7 +52,7 @@ export function PageHeader({ title, subtitle, children }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{title}</h1>
+        <h1 className="text-3xl font-black tracking-tight sm:text-4xl">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{subtitle}</p>}
       </div>
       {children}
@@ -91,7 +92,7 @@ export function EmptyState({ icon: Icon, title, children }) {
 
 /* ---------- form bits ---------- */
 export const inputCls =
-  'w-full min-h-11 rounded-xl border-0 bg-white px-3.5 py-2.5 text-slate-900 ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 transition focus:ring-2 focus:ring-indigo-500 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700 dark:placeholder:text-slate-500'
+  'w-full min-h-11 rounded-2xl border-0 bg-white px-3.5 py-2.5 text-slate-900 ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 transition focus:ring-2 focus:ring-indigo-500 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700 dark:placeholder:text-slate-500'
 
 export function Field({ label, hint, children, className }) {
   return (
@@ -119,27 +120,22 @@ export function Select({ label, icon: Icon, className, children, ...rest }) {
 }
 
 /* ---------- people ---------- */
-const TINTS = [
-  'from-indigo-500 to-violet-500',
-  'from-sky-500 to-indigo-500',
-  'from-emerald-500 to-teal-500',
-  'from-rose-500 to-orange-400',
-  'from-fuchsia-500 to-purple-500',
-  'from-amber-500 to-orange-500',
+// Soft pastel pairs used for avatars, progress strips and rank bubbles (same person -> same colour).
+export const PASTEL = [
+  { bg: 'bg-violet-100 dark:bg-violet-500/25', fill: 'bg-violet-200 dark:bg-violet-500/40', dot: 'bg-violet-200 text-violet-800 dark:bg-violet-500/30 dark:text-violet-200' },
+  { bg: 'bg-amber-100 dark:bg-amber-500/25', fill: 'bg-amber-200 dark:bg-amber-500/40', dot: 'bg-amber-200 text-amber-800 dark:bg-amber-500/30 dark:text-amber-200' },
+  { bg: 'bg-emerald-100 dark:bg-emerald-500/25', fill: 'bg-emerald-200 dark:bg-emerald-500/40', dot: 'bg-emerald-200 text-emerald-800 dark:bg-emerald-500/30 dark:text-emerald-200' },
+  { bg: 'bg-sky-100 dark:bg-sky-500/25', fill: 'bg-sky-200 dark:bg-sky-500/40', dot: 'bg-sky-200 text-sky-800 dark:bg-sky-500/30 dark:text-sky-200' },
+  { bg: 'bg-pink-100 dark:bg-pink-500/25', fill: 'bg-pink-200 dark:bg-pink-500/40', dot: 'bg-pink-200 text-pink-800 dark:bg-pink-500/30 dark:text-pink-200' },
+  { bg: 'bg-orange-100 dark:bg-orange-500/25', fill: 'bg-orange-200 dark:bg-orange-500/40', dot: 'bg-orange-200 text-orange-800 dark:bg-orange-500/30 dark:text-orange-200' },
 ]
-const initials = (name = '') =>
-  name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('') || '?'
+export const pastelFor = (name) => PASTEL[traits(name).tint]
 
 export function Avatar({ name, size = 'md', className }) {
-  let h = 0
-  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0
-  const dim = size === 'lg' ? 'size-14 text-lg' : size === 'sm' ? 'size-8 text-xs' : 'size-11 text-sm'
+  const dim = size === 'lg' ? 'size-14' : size === 'sm' ? 'size-8' : 'size-11'
   return (
-    <span
-      aria-hidden="true"
-      className={cx('grid shrink-0 place-items-center rounded-full bg-gradient-to-br font-bold text-white', TINTS[h % TINTS.length], dim, className)}
-    >
-      {initials(name)}
+    <span aria-hidden="true" className={cx('grid shrink-0 place-items-center overflow-hidden rounded-full', pastelFor(name).bg, dim, className)}>
+      <Character name={name} crop="head" className="size-full" />
     </span>
   )
 }
@@ -157,7 +153,7 @@ export const tone = (value, max = 100) => {
 /** Pill-style switch between a few options (value/label/icon). */
 export function Segmented({ label, value, onChange, options, className }) {
   return (
-    <div role="group" aria-label={label} className={cx('inline-flex rounded-xl bg-slate-100 p-1 dark:bg-slate-900', className)}>
+    <div role="group" aria-label={label} className={cx('inline-flex rounded-full bg-black/5 p-1 dark:bg-white/10', className)}>
       {options.map(({ value: v, label: text, icon: Icon }) => (
         <button
           key={v}
@@ -165,8 +161,8 @@ export function Segmented({ label, value, onChange, options, className }) {
           aria-pressed={value === v}
           onClick={() => onChange(v)}
           className={cx(
-            'flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors duration-200',
-            value === v ? 'bg-white text-indigo-700 shadow-sm dark:bg-slate-800 dark:text-indigo-300' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100',
+            'flex min-h-10 flex-1 items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold transition-colors duration-200',
+            value === v ? 'bg-neutral-900 text-white shadow-sm dark:bg-white dark:text-neutral-900' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100',
           )}
         >
           {Icon && <Icon className="size-4" aria-hidden="true" />}
@@ -250,10 +246,10 @@ export function Toaster() {
 }
 
 /* ---------- sorting + paging ---------- */
-export const PAGE_SIZES = [10, 25, 50]
+export const PAGE_SIZES = [12, 24, 48] // multiples of 3 and 2, so card grids fill their last row
 
 /** Slices `items` into pages. `resetKey` changes (search, filter, sort...) send you back to page 1. */
-export function usePaging(items, resetKey, initialSize = 10) {
+export function usePaging(items, resetKey, initialSize = PAGE_SIZES[0]) {
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(initialSize)
   useEffect(() => setPage(1), [resetKey, size])

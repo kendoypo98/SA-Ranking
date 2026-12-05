@@ -1,128 +1,164 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Calendar, ChevronDown, Crown, GraduationCap, Monitor, Search, TrendingUp, Trophy, Users } from 'lucide-react'
+import { Calendar, Crown, GraduationCap, Monitor, Search, Trophy, X } from 'lucide-react'
 import { KINDS, TOTAL_MAX } from '../criteria.js'
 import { monthOptions } from '../periods.js'
 import { fetchLeaderboard, onDataChanged } from '../api.js'
 import { configured } from '../supabase.js'
-import { Avatar, Bar, Card, EmptyState, Notice, PageHeader, Segmented, Select, StatTile, cx, inputCls, tone } from '../ui.jsx'
+import Character from '../Character.jsx'
+import PeerCard from '../PeerCard.jsx'
+import { Bar, EmptyState, Notice, PASTEL, Pager, Segmented, Select, cx, pastelFor, tone, usePaging } from '../ui.jsx'
 
-const MEDAL = {
-  1: 'from-amber-300 to-amber-500 text-amber-950 shadow-amber-400/40',
-  2: 'from-slate-200 to-slate-400 text-slate-800 shadow-slate-400/40',
-  3: 'from-orange-300 to-orange-500 text-orange-950 shadow-orange-400/40',
-}
-const RING = {
-  1: 'ring-amber-300/80 dark:ring-amber-500/50',
-  2: 'ring-slate-300 dark:ring-slate-600',
-  3: 'ring-orange-300/80 dark:ring-orange-500/40',
-}
 const fmt = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0$/, ''))
+const MEDAL_STRIP = [
+  'bg-amber-200 dark:bg-amber-500/40',
+  'bg-slate-300 dark:bg-slate-400/40',
+  'bg-orange-200 dark:bg-orange-500/40',
+]
+const role = (kind) => (kind.id === 'lab' ? 'Laboratory' : 'Student Assistant')
 
-function RankBadge({ rank }) {
+/** Round portrait: the cartoon person for students, a monitor for laboratories. */
+function Portrait({ kind, name, className }) {
+  const pastel = kind.id === 'lab' ? PASTEL[3] : pastelFor(name)
   return (
-    <span
-      aria-label={`Rank ${rank}`}
-      className={cx(
-        'grid size-10 shrink-0 place-items-center rounded-full text-sm font-extrabold',
-        MEDAL[rank]
-          ? `bg-gradient-to-br shadow-md ${MEDAL[rank]}`
-          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-      )}
-    >
-      {rank === 1 ? <Crown className="size-5" aria-hidden="true" /> : rank}
+    <span aria-hidden="true" className={cx('grid shrink-0 place-items-center overflow-hidden rounded-full', pastel.bg, className)}>
+      {kind.id === 'lab' ? <Monitor className="size-1/2 text-sky-500" /> : <Character name={name} crop="head" className="size-full" />}
     </span>
   )
 }
 
-function Row({ kind, r, open, onToggle, index }) {
+/** Full score breakdown for one person or laboratory, in a native <dialog> (Esc and backdrop close it). */
+function Detail({ kind, r, onClose }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const d = ref.current
+    d.showModal()
+    return () => d.open && d.close()
+  }, [])
+
   const entries = kind.criteria.map((c) => ({ ...c, v: r.scores[c.key] }))
   // Strongest / weakest are judged by share of each criterion's maximum, so a 20-pointer is not favoured.
   const best = entries.reduce((a, b) => (b.v / b.max > a.v / a.max ? b : a))
   const worst = entries.reduce((a, b) => (b.v / b.max < a.v / a.max ? b : a))
   const t = tone(r.overall)
-  return (
-    <li
-      className={cx(
-        'animate-fade-up overflow-hidden rounded-2xl bg-white shadow-sm ring-1 transition-shadow duration-200 hover:shadow-md dark:bg-slate-900',
-        RING[r.rank] ?? 'ring-slate-200/80 dark:ring-slate-800',
-        r.rank <= 3 && 'ring-2',
-      )}
-      style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}
-    >
-      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 p-3.5 text-left sm:gap-4 sm:p-4">
-        <RankBadge rank={r.rank} />
-        {kind.id === 'lab' ? (
-          <span aria-hidden="true" className="hidden size-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-sky-500 to-indigo-500 text-white sm:grid">
-            <Monitor className="size-5" />
-          </span>
-        ) : (
-          <Avatar name={r.name} className="hidden sm:grid" />
-        )}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-bold sm:text-base">{r.name}</span>
-          <span className="mt-0.5 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <Users className="size-3.5" aria-hidden="true" />
-            Scored by {r.raters} of {r.raterTotal}
-          </span>
-          <Bar value={r.overall} max={TOTAL_MAX} barClass={t.bar} label={`Overall ${fmt(r.overall)} out of ${TOTAL_MAX}`} className="mt-2 h-1.5 sm:hidden" />
-        </span>
-        <span className="hidden w-32 sm:block">
-          <Bar value={r.overall} max={TOTAL_MAX} barClass={t.bar} label={`Overall ${fmt(r.overall)} out of ${TOTAL_MAX}`} />
-        </span>
-        <span className="flex flex-col items-end gap-1">
-          <span className={cx('text-2xl font-extrabold leading-none tabular-nums', t.text)}>{fmt(r.overall)}</span>
-          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">out of {TOTAL_MAX}</span>
-        </span>
-        <ChevronDown className={cx('size-5 shrink-0 text-slate-400 transition-transform duration-200', open && 'rotate-180')} aria-hidden="true" />
-      </button>
 
-      {open && (
-        <div className="animate-fade-up border-t border-slate-100 px-4 pb-5 pt-4 dark:border-slate-800">
-          <div className="mb-4 flex flex-wrap gap-2 text-xs font-semibold">
-            <span className="rounded-full bg-emerald-50 px-3 py-1 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-              Strongest: {best.short}
-            </span>
-            {best.key !== worst.key && (
-              <span className="rounded-full bg-amber-50 px-3 py-1 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
-                Room to grow: {worst.short}
-              </span>
-            )}
-          </div>
-          <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
-            {entries.map((c) => (
-              <div key={c.key}>
-                <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
-                  <span className="font-medium text-slate-700 dark:text-slate-300" title={c.label}>{c.short}</span>
-                  <span className={cx('font-bold tabular-nums', tone(c.v, c.max).text)}>
-                    {fmt(c.v)}<span className="font-medium text-slate-400"> / {c.max}</span>
-                  </span>
-                </div>
-                <Bar value={c.v} max={c.max} barClass={tone(c.v, c.max).bar} label={`${c.label}: ${fmt(c.v)} out of ${c.max}`} />
-              </div>
-            ))}
+  return (
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      onClick={(e) => e.target === ref.current && onClose()}
+      aria-labelledby="detail-name"
+      className="m-auto w-[min(94vw,600px)] overflow-hidden rounded-[32px] bg-[#f7f6f4] p-0 text-slate-900 shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-sm dark:bg-neutral-900 dark:text-slate-100"
+    >
+      <div className="relative p-6 sm:p-8">
+        <button type="button" onClick={onClose} aria-label="Close" className="absolute right-4 top-4 grid size-10 place-items-center rounded-full bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/20">
+          <X className="size-5" />
+        </button>
+
+        <div className="flex items-center gap-4">
+          <Portrait kind={kind} name={r.name} className="size-20" />
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Rank {r.rank} · {role(kind)}</p>
+            <h2 id="detail-name" className="mt-0.5 text-2xl font-black leading-tight tracking-tight">{r.name}</h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Scored by {r.raters} of {r.raterTotal} supervisors</p>
           </div>
         </div>
-      )}
-    </li>
+
+        <div className="mt-6 rounded-3xl bg-white p-5 dark:bg-white/5">
+          <div className="flex items-end justify-between gap-3">
+            <p className="text-sm font-semibold text-slate-600 dark:text-slate-400">Overall score</p>
+            <p className={cx('text-4xl font-black leading-none tabular-nums', t.text)}>
+              {fmt(r.overall)}<span className="ml-1 text-base font-bold text-slate-400">/ {TOTAL_MAX}</span>
+            </p>
+          </div>
+          <Bar value={r.overall} max={TOTAL_MAX} barClass={t.bar} label={`Overall ${fmt(r.overall)} out of ${TOTAL_MAX}`} className="mt-3 h-3" />
+        </div>
+
+        <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
+          <span className="rounded-full bg-emerald-100 px-3 py-1.5 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">Strongest: {best.short}</span>
+          {best.key !== worst.key && (
+            <span className="rounded-full bg-amber-100 px-3 py-1.5 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">Room to grow: {worst.short}</span>
+          )}
+        </div>
+
+        <div className="mt-5 grid gap-x-8 gap-y-4 sm:grid-cols-2">
+          {entries.map((c) => (
+            <div key={c.key}>
+              <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
+                <span className="font-medium text-slate-700 dark:text-slate-300" title={c.label}>{c.short}</span>
+                <span className={cx('font-bold tabular-nums', tone(c.v, c.max).text)}>
+                  {fmt(c.v)}<span className="font-medium text-slate-400"> / {c.max}</span>
+                </span>
+              </div>
+              <Bar value={c.v} max={c.max} barClass={tone(c.v, c.max).bar} label={`${c.label}: ${fmt(c.v)} out of ${c.max}`} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </dialog>
   )
 }
 
-function Skeletons() {
+/** The right-hand Leaderboard panel: #1 with a crown, then the next ranks. */
+function Panel({ kind, rows, loading, onOpen }) {
+  const top = rows[0]
+  const rest = rows.slice(1, 9)
   return (
-    <ul className="space-y-3" aria-hidden="true">
-      {[0, 1, 2, 3].map((i) => (
-        <li key={i}>
-          <Card className="flex items-center gap-4 p-4">
-            <div className="skeleton size-10 rounded-full" />
-            <div className="flex-1 space-y-2">
-              <div className="skeleton h-4 w-1/2" />
-              <div className="skeleton h-3 w-1/3" />
-            </div>
-            <div className="skeleton h-8 w-16" />
-          </Card>
-        </li>
-      ))}
-    </ul>
+    <aside aria-label="Leaderboard" className="rounded-[32px] bg-white/60 p-5 ring-1 ring-black/5 sm:p-6 lg:sticky lg:top-24 dark:bg-white/5 dark:ring-white/10">
+      <h2 className="flex items-center gap-2.5 text-3xl font-black tracking-tight">
+        Leaderboard
+        <span className="grid size-9 place-items-center rounded-full bg-amber-200 text-amber-700 dark:bg-amber-500/30 dark:text-amber-300">
+          <Trophy className="size-5" aria-hidden="true" />
+        </span>
+      </h2>
+
+      {loading && (
+        <div className="mt-6 space-y-3" aria-hidden="true">
+          <div className="skeleton mx-auto size-24 rounded-full" />
+          <div className="skeleton mx-auto h-5 w-40" />
+          {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-14 rounded-2xl" />)}
+        </div>
+      )}
+
+      {!loading && !top && <p className="mt-6 text-sm text-slate-600 dark:text-slate-400">Nobody is ranked yet. Scores appear here as soon as supervisors submit them.</p>}
+
+      {top && (
+        <button type="button" onClick={() => onOpen(top)} className="mt-6 flex w-full flex-col items-center rounded-3xl p-2 text-center transition hover:bg-white/70 dark:hover:bg-white/5">
+          <span className="relative">
+            <Crown className="absolute -top-6 left-1/2 size-9 -translate-x-1/2 fill-amber-300 text-amber-500 drop-shadow" aria-hidden="true" />
+            <Portrait kind={kind} name={top.name} className="size-24 ring-4 ring-amber-200 dark:ring-amber-500/40" />
+            <span className="absolute -bottom-1 left-1/2 grid size-7 -translate-x-1/2 place-items-center rounded-full bg-amber-300 text-sm font-black text-amber-950 shadow">1</span>
+          </span>
+          <span className="mt-5 text-xl font-extrabold leading-tight tracking-tight">{top.name}</span>
+          <span className="mt-2 rounded-full bg-neutral-900 px-4 py-1.5 text-xs font-bold text-white dark:bg-white dark:text-neutral-900">
+            {fmt(top.overall)} / {TOTAL_MAX} points
+          </span>
+        </button>
+      )}
+
+      <ol className="mt-5 space-y-1.5">
+        {rest.map((r, i) => (
+          <li key={r.id}>
+            <button
+              type="button"
+              onClick={() => onOpen(r)}
+              className={cx(
+                'flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition',
+                i === 0 ? 'bg-white shadow-md shadow-black/5 dark:bg-white/10' : 'hover:bg-white/70 dark:hover:bg-white/5',
+              )}
+            >
+              <Portrait kind={kind} name={r.name} className="size-10" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-bold">{r.name}</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">{fmt(r.overall)} points</span>
+              </span>
+              <span className={cx('grid size-7 shrink-0 place-items-center rounded-full text-xs font-extrabold', PASTEL[(r.rank - 1) % PASTEL.length].dot)} aria-label={`Rank ${r.rank}`}>
+                {r.rank}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </aside>
   )
 }
 
@@ -156,64 +192,107 @@ export default function Leaderboard() {
 
   const { status, rows, error } = state
   const loading = status === 'loading'
-  const avg = rows.length ? rows.reduce((s, r) => s + r.overall, 0) / rows.length : 0
-  const shown = q.trim() ? rows.filter((r) => r.name.toLowerCase().includes(q.trim().toLowerCase())) : rows
+  const shown = useMemo(() => (q.trim() ? rows.filter((r) => r.name.toLowerCase().includes(q.trim().toLowerCase())) : rows), [rows, q])
+  const paging = usePaging(shown, `${kind.id}|${period}|${q}`)
   const label = months.find((m) => m.value === period)?.label ?? 'All time'
+  const avg = rows.length ? rows.reduce((s, r) => s + r.overall, 0) / rows.length : 0
+  const TitleIcon = kind.id === 'lab' ? Monitor : GraduationCap
 
   return (
-    <div>
-      <PageHeader title="Leaderboard" subtitle={`${kind.title} · ${label}`}>
-        <Select label="Period" icon={Calendar} value={period} onChange={(e) => setPeriod(e.target.value)} className="w-full sm:w-52">
-          {months.map((m) => (
-            <option key={m.value} value={m.value}>{m.label}</option>
-          ))}
-          <option value="">All time</option>
-        </Select>
-      </PageHeader>
-
-      <Segmented
-        label="Leaderboard"
-        value={kind.id}
-        onChange={(id) => setKind(KINDS[id])}
-        className="mb-6 w-full sm:w-auto"
-        options={[
-          { value: 'student', label: KINDS.student.tab, icon: GraduationCap },
-          { value: 'lab', label: KINDS.lab.tab, icon: Monitor },
-        ]}
-      />
-
-      <div className="mb-6 grid gap-3 sm:grid-cols-3">
-        <StatTile icon={Users} label={`${kind.id === 'lab' ? 'Laboratories' : 'Students'} ranked`} value={rows.length} loading={loading} />
-        <StatTile icon={TrendingUp} label="Average score" value={rows.length ? fmt(avg) : '–'} sub={`out of ${TOTAL_MAX}`} loading={loading} />
-        <StatTile icon={Trophy} label={kind.id === 'lab' ? 'Best laboratory' : 'Top performer'} value={rows[0]?.name ?? '–'} sub={rows[0] ? `${fmt(rows[0].overall)} points` : undefined} loading={loading} />
+    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+      {/* On phones the leaderboard comes first; on wide screens it sits on the right. */}
+      <div className="order-first lg:order-last">
+        <Panel kind={kind} rows={rows} loading={loading} onOpen={setOpen} />
       </div>
 
-      {rows.length > 5 && (
-        <label className="relative mb-4 block">
-          <span className="sr-only">Search</span>
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${kind.plural}`} className={cx(inputCls, 'pl-10')} />
-        </label>
-      )}
+      <section aria-label={kind.tab} className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="flex items-center gap-3 text-3xl font-black tracking-tight sm:text-4xl">
+              {kind.tab}
+              <span className="grid size-10 place-items-center rounded-full bg-violet-200 text-violet-700 dark:bg-violet-500/30 dark:text-violet-200">
+                <TitleIcon className="size-5" aria-hidden="true" />
+              </span>
+            </h1>
+            <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+              {kind.title} · {label}
+              {rows.length > 0 && <> · {rows.length} ranked · average {fmt(avg)} / {TOTAL_MAX}</>}
+            </p>
+          </div>
+          <label className="relative block w-full sm:w-72">
+            <span className="sr-only">Search</span>
+            <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search"
+              className="min-h-12 w-full rounded-full border-0 bg-black/[0.06] pl-11 pr-4 text-[15px] placeholder:text-slate-500 focus:bg-white focus:ring-2 focus:ring-neutral-900 dark:bg-white/10 dark:focus:bg-white/15 dark:focus:ring-white"
+            />
+          </label>
+        </div>
 
-      {loading && <Skeletons />}
-      {status === 'error' && <Notice>{error}</Notice>}
-      {status === 'ready' && rows.length === 0 && (
-        <EmptyState icon={Trophy} title="No scores for this period yet">
-          The ranking appears as soon as supervisors submit their first {kind.id === 'lab' ? 'laboratory' : 'student'} scores for {label}.
-        </EmptyState>
-      )}
-      {status === 'ready' && rows.length > 0 && shown.length === 0 && (
-        <p className="py-10 text-center text-sm text-slate-500">Nothing matches “{q}”.</p>
-      )}
+        <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <Segmented
+            label="Leaderboard"
+            value={kind.id}
+            onChange={(id) => setKind(KINDS[id])}
+            className="w-full sm:w-auto"
+            options={[
+              { value: 'student', label: KINDS.student.tab, icon: GraduationCap },
+              { value: 'lab', label: KINDS.lab.tab, icon: Monitor },
+            ]}
+          />
+          <Select label="Period" icon={Calendar} value={period} onChange={(e) => setPeriod(e.target.value)} className="w-full sm:ml-auto sm:w-52">
+            {months.map((m) => (
+              <option key={m.value} value={m.value}>{m.label}</option>
+            ))}
+            <option value="">All time</option>
+          </Select>
+        </div>
 
-      {shown.length > 0 && (
-        <ol className="space-y-3">
-          {shown.map((r, i) => (
-            <Row key={r.id} kind={kind} r={r} index={i} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} />
-          ))}
-        </ol>
-      )}
+        <div className="mt-6">
+          {status === 'error' && <Notice>{error}</Notice>}
+          {loading && (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
+              {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="skeleton h-60 rounded-[28px]" />)}
+            </div>
+          )}
+          {status === 'ready' && rows.length === 0 && (
+            <EmptyState icon={Trophy} title="No scores for this period yet">
+              The ranking appears as soon as supervisors submit their first {kind.id === 'lab' ? 'laboratory' : 'student'} scores for {label}.
+            </EmptyState>
+          )}
+          {status === 'ready' && rows.length > 0 && shown.length === 0 && <p className="py-10 text-center text-sm text-slate-500">Nothing matches “{q}”.</p>}
+
+          {shown.length > 0 && (
+            <>
+              <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {paging.pageItems.map((r, i) => (
+                  <li key={r.id}>
+                    <PeerCard
+                      index={i}
+                      name={r.name}
+                      role={role(kind)}
+                      art={kind.id === 'lab' ? 'lab' : 'person'}
+                      topValue={String(r.rank).padStart(2, '0')}
+                      topLabel="Rank"
+                      pct={(r.overall / TOTAL_MAX) * 100}
+                      tint={MEDAL_STRIP[r.rank - 1]}
+                      stripText={`${fmt(r.overall)} / ${TOTAL_MAX}`}
+                      hint="Details"
+                      onClick={() => setOpen(r)}
+                    />
+                  </li>
+                ))}
+              </ul>
+              <Pager paging={paging} total={shown.length} />
+            </>
+          )}
+        </div>
+      </section>
+
+      {open && <Detail kind={kind} r={open} onClose={() => setOpen(null)} />}
     </div>
   )
 }
