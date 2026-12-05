@@ -1,4 +1,4 @@
-import { Trophy } from 'lucide-react'
+import Logo from './Logo.jsx'
 import { SITE_NAME, ThemeButton } from './Shell.jsx'
 import { Toaster } from './ui.jsx'
 
@@ -23,9 +23,7 @@ export default function AuthLayout({ children }) {
 
       <header className="flex items-center justify-between gap-3 px-5 py-5 sm:px-10">
         <span className="flex min-w-0 items-center gap-2.5">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-slate-900 text-white shadow-md dark:bg-white dark:text-slate-900">
-            <Trophy className="size-[18px]" aria-hidden="true" />
-          </span>
+          <Logo className="size-9 shrink-0 drop-shadow-md" />
           <span className="truncate text-base font-bold tracking-tight text-slate-900 dark:text-white">{SITE_NAME}</span>
         </span>
         <ThemeButton />

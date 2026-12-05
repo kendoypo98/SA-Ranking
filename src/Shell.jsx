@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { LogOut, Moon, Sun, Trophy } from 'lucide-react'
+import { LogOut, Moon, Sun } from 'lucide-react'
+import Logo from './Logo.jsx'
 import { signOut } from './auth.js'
 import { currentTheme, toggleTheme } from './theme.js'
 import { useAuth } from './hooks.js'
@@ -64,9 +65,7 @@ export default function Shell({ tabs = [], route, account = false, children }) {
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/80 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-950/80">
         <div className="mx-auto flex h-16 max-w-5xl items-center gap-3 px-4 sm:px-6">
           <span className="flex min-w-0 items-center gap-2.5">
-            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-500/30">
-              <Trophy className="size-[18px]" aria-hidden="true" />
-            </span>
+            <Logo className="size-9 shrink-0 drop-shadow-md" />
             <span className="text-[15px] font-extrabold leading-tight tracking-tight sm:text-lg">{SITE_NAME}</span>
           </span>
 
