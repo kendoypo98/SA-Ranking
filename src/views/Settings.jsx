@@ -76,7 +76,7 @@ function ChangeName({ profile }) {
     setError(null)
     try {
       await changeName(clean)
-      toast('ok', 'Your name was updated.')
+      toast('ok', 'Your username was updated.')
     } catch (err) {
       setError(err.message)
     } finally {
@@ -86,13 +86,13 @@ function ChangeName({ profile }) {
 
   return (
     <Card className="p-5 sm:p-6">
-      <SectionTitle icon={UserRound} title="Name">This is the name shown in the app.</SectionTitle>
-      <form onSubmit={submit} className="mt-5 max-w-md space-y-4">
-        <Field label="Full name">
-          <input className={inputCls} type="text" maxLength={80} required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+      <SectionTitle icon={UserRound} title="Username">Shown in the header and your greeting. You still sign in with your email.</SectionTitle>
+      <form onSubmit={submit} className="mt-5 space-y-4">
+        <Field label="Username" hint="Up to 80 characters. This is how you appear to other supervisors.">
+          <input className={inputCls} type="text" maxLength={80} required autoComplete="nickname" placeholder="e.g. Mr. Reyes" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
         {error && <Notice>{error}</Notice>}
-        <Button size="lg" disabled={!changed} loading={busy} className="w-full sm:w-auto">{busy ? 'Saving…' : 'Save name'}</Button>
+        <Button size="lg" disabled={!changed} loading={busy} className="w-full sm:w-auto">{busy ? 'Saving…' : 'Save username'}</Button>
       </form>
     </Card>
   )
@@ -126,7 +126,7 @@ function ChangeEmail({ email }) {
   return (
     <Card className="p-5 sm:p-6">
       <SectionTitle icon={AtSign} title="Email address">The address you sign in with.</SectionTitle>
-      <form onSubmit={submit} className="mt-5 max-w-md space-y-4">
+      <form onSubmit={submit} className="mt-5 space-y-4">
         <Field label="Current email"><input className={cx(inputCls, 'opacity-70')} value={email} readOnly tabIndex={-1} /></Field>
         <Field label="New email address">
           <input className={inputCls} type="email" inputMode="email" autoComplete="email" required value={next} onChange={(e) => setNext(e.target.value)} />
@@ -163,7 +163,7 @@ function Sessions({ session }) {
   return (
     <Card className="p-5 sm:p-6">
       <SectionTitle icon={MonitorSmartphone} title="Sessions">Where you are signed in.</SectionTitle>
-      <div className="mt-5 max-w-md space-y-4">
+      <div className="mt-5 space-y-4">
         <div className="rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-800/60">
           <p className="flex items-center gap-2 font-semibold">
             <span className="size-2 rounded-full bg-emerald-500" aria-hidden="true" /> This device · active now
@@ -228,7 +228,7 @@ function ChangePassword() {
         </div>
       </div>
 
-      <form onSubmit={submit} className="mt-5 max-w-md space-y-4">
+      <form onSubmit={submit} className="mt-5 space-y-4">
         <PasswordField label="Current password" value={current} onChange={setCurrent} autoComplete="current-password" />
         <PasswordField label="New password" value={next} onChange={setNext} autoComplete="new-password" />
         <PasswordField label="Confirm new password" value={again} onChange={setAgain} autoComplete="new-password" />
@@ -257,7 +257,7 @@ export default function Settings() {
         const name = profile.full_name || email
         return (
           <div className="space-y-6">
-            <PageHeader title="Settings" subtitle="Your name, email address and password." />
+            <PageHeader title="Settings" subtitle="Your username, email address, password and sessions." />
             <Card className="flex flex-wrap items-center gap-4 p-5 sm:p-6">
               <Avatar name={name} size="lg" />
               <div className="min-w-0 flex-1 space-y-1">
@@ -275,10 +275,18 @@ export default function Settings() {
                 {profile.role}
               </span>
             </Card>
-            <ChangeName key={profile.full_name} profile={profile} />
-            <ChangeEmail email={email} />
-            <ChangePassword />
-            <Sessions session={auth.session} />
+            <div className="grid items-start gap-6 lg:grid-cols-2">
+              <section aria-labelledby="profile-h" className="space-y-6">
+                <h2 id="profile-h" className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Profile</h2>
+                <ChangeName key={profile.full_name} profile={profile} />
+                <ChangeEmail email={email} />
+              </section>
+              <section aria-labelledby="security-h" className="space-y-6">
+                <h2 id="security-h" className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Security</h2>
+                <ChangePassword />
+                <Sessions session={auth.session} />
+              </section>
+            </div>
           </div>
         )
       }}
