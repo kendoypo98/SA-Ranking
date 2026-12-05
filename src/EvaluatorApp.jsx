@@ -1,4 +1,4 @@
-import { ClipboardCheck, FileUp, KeyRound, Settings as SettingsIcon, ShieldCheck, UserPlus, Users } from 'lucide-react'
+import { ClipboardCheck, FileUp, KeyRound, Settings as SettingsIcon, SlidersHorizontal, UserPlus } from 'lucide-react'
 import { useEffect } from 'react'
 import { useAuth, useRoute } from './hooks.js'
 import { startActivity, stopActivity } from './activity.js'
@@ -6,8 +6,7 @@ import Shell from './Shell.jsx'
 import AuthLayout from './AuthLayout.jsx'
 import Evaluate from './views/Evaluate.jsx'
 import Import from './views/Import.jsx'
-import Names from './views/Names.jsx'
-import Admin from './views/Admin.jsx'
+import Manage from './views/Manage.jsx'
 import Settings from './views/Settings.jsx'
 import Accounts from './views/Accounts.jsx'
 import { Login, NewPassword } from './views/Login.jsx'
@@ -16,17 +15,19 @@ import { configured } from './supabase.js'
 const TABS = [
   { id: 'evaluate', label: 'Evaluate', icon: ClipboardCheck },
   { id: 'import', label: 'Import', icon: FileUp },
-  { id: 'names', label: 'Names', icon: Users },
-  { id: 'admin', label: 'Manage', icon: ShieldCheck },
+  { id: 'manage', label: 'Manage', icon: SlidersHorizontal },
   { id: 'accounts', label: 'Accounts', icon: UserPlus, needs: 'can_create_evaluators' },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
 ]
-const VIEWS = { evaluate: Evaluate, import: Import, names: Names, admin: Admin, accounts: Accounts, settings: Settings }
+const VIEWS = { evaluate: Evaluate, import: Import, manage: Manage, accounts: Accounts, settings: Settings }
+// Old bookmarks: the former "Names" and "Admin" tabs are now Manage.
+const ALIAS = { names: 'manage', admin: 'manage' }
 
 // Evaluator page: supervisors score students and laboratories, import the lists, and manage their account;
 // Every signed-in evaluator (supervisor or admin) can open every page. Signed-out visitors only see sign-in.
 export default function EvaluatorApp() {
-  const route = useRoute(TABS.map((t) => t.id), 'evaluate')
+  const raw = useRoute([...TABS.map((t) => t.id), ...Object.keys(ALIAS)], 'evaluate')
+  const route = ALIAS[raw] ?? raw
   const auth = useAuth()
   const userId = auth.session?.user.id
   // Live feed + notifications for the signed-in evaluator (stops on sign-out).

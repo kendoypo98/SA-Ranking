@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Bell, CheckCheck, GraduationCap, Monitor } from 'lucide-react'
+import { Bell, CheckCheck, GraduationCap, History, Monitor } from 'lucide-react'
 import { getActivity, markAllSeen, subscribeActivity, unreadOf, verbOf, whoOf } from './activity.js'
 import { addDays, dayLabel, isoDay } from './scoring.js'
+import { openHistory } from './historyStore.js'
 import { Avatar, Card, cx } from './ui.jsx'
 
 export const useActivity = () => useSyncExternalStore(subscribeActivity, getActivity)
@@ -16,8 +17,16 @@ function heading(day) {
   return dayLabel(day, { weekday: 'long', month: 'short', day: 'numeric' })
 }
 
+/** "Today, 9:05 AM" / "Yesterday, 4:10 PM" / "Dec 3, 2026, 8:00 AM" */
+function whenText(iso) {
+  const d = dayOf(iso)
+  const today = isoDay()
+  const head = d === today ? 'Today' : d === addDays(today, -1) ? 'Yesterday' : dayLabel(d)
+  return `${head}, ${timeOf(iso)}`
+}
+
 /** One line of history: who did what to whom, when, and (for late entries) which day it was for. */
-export function ActivityRow({ a, me, unread = false, compact = false }) {
+export function ActivityRow({ a, me, unread = false, compact = false, when = false }) {
   const Icon = a.kind === 'lab' ? Monitor : GraduationCap
   const forOtherDay = a.day && String(a.day).slice(0, 10) !== dayOf(a.at)
   return (
@@ -30,7 +39,7 @@ export function ActivityRow({ a, me, unread = false, compact = false }) {
         </p>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
           <Icon className="size-3" aria-hidden="true" />
-          <time dateTime={a.at}>{timeOf(a.at)}</time>
+          <time dateTime={a.at}>{when ? whenText(a.at) : timeOf(a.at)}</time>
           {forOtherDay && <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium dark:bg-slate-800">for {dayLabel(String(a.day).slice(0, 10), { month: 'short', day: 'numeric' })}</span>}
           {unread && <span className="font-bold text-indigo-600 dark:text-indigo-400">new</span>}
         </p>
@@ -86,11 +95,16 @@ export function ActivityFeed({ limit = 6, className }) {
         {a.ready && !a.failed && a.items.length === 0 && <p className="py-3 text-sm text-slate-500">Nothing yet. Scores you and other evaluators give will appear here.</p>}
         <Grouped items={shown} me={a.me} seenId={a.seenId} />
       </div>
-      {a.items.length > limit && (
-        <button type="button" onClick={() => setMore((m) => !m)} className="mt-3 min-h-9 text-sm font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
-          {more ? 'Show less' : `Show more (${Math.min(a.items.length, 30) - limit})`}
+      <div className="mt-3 flex flex-wrap items-center gap-x-4">
+        {a.items.length > limit && (
+          <button type="button" onClick={() => setMore((m) => !m)} className="min-h-9 text-sm font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
+            {more ? 'Show less' : `Show more (${Math.min(a.items.length, 30) - limit})`}
+          </button>
+        )}
+        <button type="button" onClick={openHistory} className="flex min-h-9 items-center gap-1.5 text-sm font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
+          <History className="size-3.5" aria-hidden="true" /> View full history
         </button>
-      )}
+      </div>
     </Card>
   )
 }
@@ -144,7 +158,9 @@ export function NotificationBell() {
         <div role="dialog" aria-label="Recent activity" className="absolute right-0 z-50 mt-2 w-[min(92vw,380px)] origin-top-right animate-pop rounded-3xl bg-white p-4 text-slate-900 shadow-2xl ring-1 ring-black/10 dark:bg-neutral-900 dark:text-slate-100 dark:ring-white/10">
           <div className="flex items-center justify-between">
             <h2 className="font-bold">Recent activity</h2>
-            <a href="#evaluate" onClick={() => setOpen(false)} className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400">Open dashboard</a>
+            <button type="button" onClick={() => (setOpen(false), openHistory())} className="flex min-h-8 items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
+              <History className="size-3.5" aria-hidden="true" /> View full history
+            </button>
           </div>
           <div className="mt-2 max-h-[60vh] overflow-auto pr-1">
             {a.items.length === 0 ? (

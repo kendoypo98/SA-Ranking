@@ -41,20 +41,39 @@ export async function fetchLeaderboard(kind, range = {}) {
 }
 
 // ---------- activity history ----------
+const mapActivity = (r) => ({
+  id: Number(r.id),
+  at: r.happened_at,
+  supervisorId: r.supervisor_id,
+  name: r.supervisor_name || '',
+  kind: r.kind,
+  subject: r.subject_name,
+  day: r.score_date, // the day the score is FOR (may differ from when it was typed)
+  action: r.action,
+})
+
 /** Who scored / updated / removed what, and when (newest first). Never includes the points. */
 export async function fetchActivity(limit = 60) {
   const { data, error } = await supabase.rpc('recent_activity', { p_limit: limit })
   if (error) fail(error, 'Could not load recent activity.')
-  return (data ?? []).map((r) => ({
-    id: Number(r.id),
-    at: r.happened_at,
-    supervisorId: r.supervisor_id,
-    name: r.supervisor_name || '',
-    kind: r.kind,
-    subject: r.subject_name,
-    day: r.score_date, // the day the score is FOR (may differ from when it was typed)
-    action: r.action,
-  }))
+  return (data ?? []).map(mapActivity)
+}
+
+/**
+ * The whole history, one page at a time. Sorting, filtering and searching happen in the database, so it stays
+ * fast however long the history grows. sort: 'newest' | 'oldest' | 'evaluator' | 'person'; kind: 'student' | 'lab' | null.
+ */
+export async function fetchActivityPage({ limit = 12, offset = 0, sort = 'newest', search = '', kind = null } = {}) {
+  const { data, error } = await supabase.rpc('activity_page', {
+    p_limit: limit,
+    p_offset: offset,
+    p_sort: sort,
+    p_search: search.trim() || null,
+    p_kind: kind,
+  })
+  if (error) fail(error, 'Could not load the history.')
+  const rows = (data ?? []).map(mapActivity)
+  return { rows, total: data?.length ? Number(data[0].total) : 0 }
 }
 
 // ---------- live updates ----------

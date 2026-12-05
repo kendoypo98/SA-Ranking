@@ -287,12 +287,12 @@ export function SortSelect({ value, onChange, options, className }) {
   )
 }
 
-export function Pager({ paging, total }) {
+export function Pager({ paging, total, scroll = true }) {
   const { page, pageCount, size, setSize, setPage, start } = paging
   if (total <= PAGE_SIZES[0]) return null
   const go = (n) => {
     setPage(n)
-    document.getElementById('main')?.scrollIntoView({ block: 'start' })
+    if (scroll) document.getElementById('main')?.scrollIntoView({ block: 'start' })
   }
   const btn = 'inline-flex size-10 items-center justify-center rounded-xl ring-1 ring-inset ring-slate-300 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:ring-slate-700 dark:hover:bg-slate-800'
   return (
@@ -316,5 +316,25 @@ export function Pager({ paging, total }) {
         </button>
       </div>
     </nav>
+  )
+}
+
+/** On/off switch (role="switch"). */
+export function Switch({ checked, onChange, label, disabled }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onChange}
+      className={cx(
+        'relative h-7 w-12 shrink-0 rounded-full transition-colors duration-200 disabled:cursor-wait disabled:opacity-60',
+        checked ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700',
+      )}
+    >
+      <span className={cx('absolute left-0.5 top-0.5 size-6 rounded-full bg-white shadow transition-transform duration-200', checked && 'translate-x-5')} />
+    </button>
   )
 }

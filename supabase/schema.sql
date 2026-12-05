@@ -457,6 +457,53 @@ $$;
 revoke all on function public.recent_activity(integer) from public, anon;
 grant execute on function public.recent_activity(integer) to authenticated;
 
+-- The full history, one page at a time (the "View full history" pop-up). Paging, sorting and searching are done
+-- here in the database, so thousands of entries stay fast. `total` is the number of entries that match.
+-- p_sort: 'newest' (default) | 'oldest' | 'evaluator' (A-Z) | 'person' (A-Z).  p_kind: 'student' | 'lab' | null.
+-- The search is a plain, case-insensitive "contains" on the evaluator's or the person's name (no wildcards).
+drop function if exists public.activity_page(integer, integer, text, text, text);
+create or replace function public.activity_page(
+  p_limit integer default 20, p_offset integer default 0, p_sort text default 'newest',
+  p_search text default null, p_kind text default null)
+returns table (
+  id               bigint,
+  happened_at      timestamptz,
+  supervisor_id    uuid,
+  supervisor_name  text,
+  kind             text,
+  subject_name     text,
+  score_date       date,
+  action           text,
+  total            bigint
+)
+language sql stable security definer set search_path = ''
+as $$
+  with rows as (
+    select a.id, a.happened_at, a.supervisor_id,
+           coalesce(nullif(p.full_name, ''), nullif(a.supervisor_name, ''), '') as supervisor_name,
+           a.kind, a.subject_name, a.score_date, a.action
+    from public.activity_log a
+    left join public.profiles p on p.id = a.supervisor_id
+    where public.current_role_name() in ('supervisor', 'admin')
+      and (p_kind is null or a.kind = p_kind)
+  )
+  select r.id, r.happened_at, r.supervisor_id, r.supervisor_name, r.kind, r.subject_name, r.score_date, r.action,
+         count(*) over () as total
+  from rows r
+  where coalesce(btrim(p_search), '') = ''
+     or strpos(lower(r.subject_name), lower(btrim(p_search))) > 0
+     or strpos(lower(r.supervisor_name), lower(btrim(p_search))) > 0
+  order by
+    case when p_sort = 'oldest'    then r.id end asc,
+    case when p_sort = 'evaluator' then lower(r.supervisor_name) end asc,
+    case when p_sort = 'person'    then lower(r.subject_name) end asc,
+    r.id desc
+  limit least(greatest(coalesce(p_limit, 20), 1), 100)
+  offset greatest(coalesce(p_offset, 0), 0);
+$$;
+revoke all on function public.activity_page(integer, integer, text, text, text) from public, anon;
+grant execute on function public.activity_page(integer, integer, text, text, text) to authenticated;
+
 -- ---------------------------------------------------------------- public leaderboards
 -- Aggregates only: no comments, no supervisor identities. Callable without logging in.
 --

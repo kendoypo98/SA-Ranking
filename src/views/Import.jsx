@@ -236,7 +236,7 @@ function ImportTool() {
         <div>
           <h2 className="text-lg font-bold">Add one by hand</h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            To rename or delete a name, use the <a href="#names" className="font-semibold text-indigo-600 underline dark:text-indigo-400">Names</a> tab.
+            To rename, deactivate or delete a name, use the <a href="#manage" className="font-semibold text-indigo-600 underline dark:text-indigo-400">Manage</a> tab.
           </p>
         </div>
         {KIND_LIST.map((k) => (
