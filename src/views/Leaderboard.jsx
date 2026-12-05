@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Calendar, Crown, GraduationCap, Monitor, Search, Trophy, X } from 'lucide-react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Calendar, GraduationCap, Monitor, Search, Trophy, X } from 'lucide-react'
 import { KINDS, TOTAL_MAX } from '../criteria.js'
 import { monthOptions } from '../periods.js'
 import { fetchLeaderboard, onDataChanged } from '../api.js'
@@ -98,60 +98,121 @@ function Detail({ kind, r, onClose }) {
   )
 }
 
-/** The right-hand Leaderboard panel: #1 with a crown, then the next ranks. */
-function Panel({ kind, rows, loading, onOpen }) {
+// Pastel bubbles for ranks 2, 3, 4... on the dark panel (always dark, so always the light pastels).
+const RANK_DOT = ['bg-violet-200', 'bg-amber-200', 'bg-slate-300', 'bg-emerald-200', 'bg-emerald-200', 'bg-pink-200']
+// Floating confetti dots, some clipped by the edges like the reference.
+const CONFETTI = [
+  'bg-emerald-200 size-14 -left-5 top-28',
+  'bg-violet-300 size-10 -right-3 top-12',
+  'bg-violet-200 size-6 left-6 top-14',
+  'bg-emerald-200 size-3 right-12 top-36',
+  'bg-amber-200 size-3 right-7 top-56',
+  'bg-white size-2 left-14 top-52',
+]
+
+function Crown3D({ className }) {
+  const id = useId()
+  return (
+    <svg viewBox="0 0 64 48" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fde68a" />
+          <stop offset="0.55" stopColor="#fbbf24" />
+          <stop offset="1" stopColor="#d97706" />
+        </linearGradient>
+      </defs>
+      <path d="M5 40 1 12l16 13L32 3l15 22 16-13-4 28z" fill={`url(#${id})`} stroke="#b45309" strokeWidth="1.2" strokeLinejoin="round" />
+      <rect x="5" y="36" width="54" height="9" rx="3.5" fill="#f59e0b" stroke="#b45309" strokeWidth="1.2" />
+      <circle cx="32" cy="9" r="3" fill="#fff" fillOpacity="0.9" />
+      <circle cx="1.5" cy="12" r="2.4" fill="#fde68a" />
+      <circle cx="62.5" cy="12" r="2.4" fill="#fde68a" />
+      <circle cx="20" cy="40.5" r="1.8" fill="#fff" fillOpacity="0.8" />
+      <circle cx="32" cy="40.5" r="1.8" fill="#fff" fillOpacity="0.8" />
+      <circle cx="44" cy="40.5" r="1.8" fill="#fff" fillOpacity="0.8" />
+    </svg>
+  )
+}
+
+function Medal({ className }) {
+  const id = useId()
+  return (
+    <svg viewBox="0 0 44 56" className={className} aria-hidden="true">
+      <defs>
+        <radialGradient id={id} cx="0.35" cy="0.3" r="0.85">
+          <stop offset="0" stopColor="#fef3c7" />
+          <stop offset="0.5" stopColor="#fbbf24" />
+          <stop offset="1" stopColor="#d97706" />
+        </radialGradient>
+      </defs>
+      <path d="M11 28 7 54l10-6 6 6 3-26z" fill="#f59e0b" />
+      <path d="M33 28l4 26-10-6-6 6-3-26z" fill="#fbbf24" />
+      <circle cx="22" cy="19" r="16" fill={`url(#${id})`} stroke="#b45309" strokeWidth="1.2" />
+      <circle cx="22" cy="19" r="11.5" fill="none" stroke="#b45309" strokeOpacity="0.35" strokeWidth="1" />
+      <text x="22" y="25" textAnchor="middle" fontSize="17" fontWeight="800" fill="#78350f" fontFamily="inherit">1</text>
+    </svg>
+  )
+}
+
+/** The dark Leaderboard panel: #1 wearing a crown and medal, then the next ranks. */
+export function Panel({ kind, rows, loading, onOpen }) {
   const top = rows[0]
   const rest = rows.slice(1, 9)
   return (
-    <aside aria-label="Leaderboard" className="rounded-[32px] bg-white/60 p-5 ring-1 ring-black/5 sm:p-6 lg:sticky lg:top-24 dark:bg-white/5 dark:ring-white/10">
-      <h2 className="flex items-center gap-2.5 text-3xl font-black tracking-tight">
+    <aside aria-label="Leaderboard" className="relative isolate overflow-hidden rounded-[36px] bg-black p-5 pb-6 text-white shadow-2xl shadow-black/20 sm:p-7 lg:sticky lg:top-24">
+      {CONFETTI.map((c) => (
+        <span key={c} aria-hidden="true" className={cx('pointer-events-none absolute -z-10 rounded-full', c)} />
+      ))}
+
+      <h2 className="flex items-center justify-center gap-2 text-xl font-bold tracking-tight">
         Leaderboard
-        <span className="grid size-9 place-items-center rounded-full bg-amber-200 text-amber-700 dark:bg-amber-500/30 dark:text-amber-300">
-          <Trophy className="size-5" aria-hidden="true" />
-        </span>
+        <Trophy className="size-5 fill-amber-300 text-amber-400" aria-hidden="true" />
       </h2>
 
       {loading && (
-        <div className="mt-6 space-y-3" aria-hidden="true">
-          <div className="skeleton mx-auto size-24 rounded-full" />
-          <div className="skeleton mx-auto h-5 w-40" />
-          {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-14 rounded-2xl" />)}
+        <div className="mt-8 space-y-3" aria-hidden="true">
+          <div className="skeleton mx-auto size-28 rounded-full !bg-white/10" />
+          <div className="skeleton mx-auto h-6 w-44 !bg-white/10" />
+          {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-16 rounded-2xl !bg-white/10" />)}
         </div>
       )}
 
-      {!loading && !top && <p className="mt-6 text-sm text-slate-600 dark:text-slate-400">Nobody is ranked yet. Scores appear here as soon as supervisors submit them.</p>}
+      {!loading && !top && (
+        <p className="mt-8 text-center text-sm text-neutral-400">Nobody is ranked yet. Scores appear here as soon as supervisors submit them.</p>
+      )}
 
       {top && (
-        <button type="button" onClick={() => onOpen(top)} className="mt-6 flex w-full flex-col items-center rounded-3xl p-2 text-center transition hover:bg-white/70 dark:hover:bg-white/5">
+        <button type="button" onClick={() => onOpen(top)} className="group mt-10 flex w-full flex-col items-center text-center" aria-label={`${top.name}, rank 1. Show details`}>
           <span className="relative">
-            <Crown className="absolute -top-6 left-1/2 size-9 -translate-x-1/2 fill-amber-300 text-amber-500 drop-shadow" aria-hidden="true" />
-            <Portrait kind={kind} name={top.name} className="size-24 ring-4 ring-amber-200 dark:ring-amber-500/40" />
-            <span className="absolute -bottom-1 left-1/2 grid size-7 -translate-x-1/2 place-items-center rounded-full bg-amber-300 text-sm font-black text-amber-950 shadow">1</span>
+            <Crown3D className="absolute -top-9 left-1/2 z-10 h-11 w-16 -translate-x-1/2 drop-shadow-[0_4px_6px_rgba(0,0,0,0.5)] transition-transform duration-300 group-hover:-translate-y-1" />
+            <span className="block rounded-full bg-fuchsia-200 p-2">
+              <Portrait kind={kind} name={top.name} className="size-24" />
+            </span>
+            <Medal className="absolute -bottom-6 left-1/2 z-10 h-14 w-11 -translate-x-1/2 drop-shadow-lg" />
           </span>
-          <span className="mt-5 text-xl font-extrabold leading-tight tracking-tight">{top.name}</span>
-          <span className="mt-2 rounded-full bg-neutral-900 px-4 py-1.5 text-xs font-bold text-white dark:bg-white dark:text-neutral-900">
+          <span className="mt-9 text-2xl font-bold leading-tight tracking-tight">{top.name}</span>
+          <span className="mt-3 -rotate-2 rounded-full bg-emerald-200 px-5 py-2 text-sm font-bold text-emerald-950 shadow-lg shadow-emerald-300/20">
             {fmt(top.overall)} / {TOTAL_MAX} points
           </span>
         </button>
       )}
 
-      <ol className="mt-5 space-y-1.5">
+      <ol className="mt-8 space-y-2.5">
         {rest.map((r, i) => (
           <li key={r.id}>
             <button
               type="button"
               onClick={() => onOpen(r)}
               className={cx(
-                'flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition',
-                i === 0 ? 'bg-white shadow-md shadow-black/5 dark:bg-white/10' : 'hover:bg-white/70 dark:hover:bg-white/5',
+                'flex w-full items-center gap-3 rounded-2xl px-3.5 py-3 text-left transition',
+                i === 0 ? 'bg-white text-neutral-900 shadow-lg' : 'bg-neutral-900 text-white hover:bg-neutral-800',
               )}
             >
-              <Portrait kind={kind} name={r.name} className="size-10" />
+              <Portrait kind={kind} name={r.name} className="size-11" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-bold">{r.name}</span>
-                <span className="text-xs text-slate-500 dark:text-slate-400">{fmt(r.overall)} points</span>
+                <span className="block truncate text-[15px] font-semibold">{r.name}</span>
+                <span className={cx('text-xs', i === 0 ? 'text-neutral-500' : 'text-neutral-400')}>{fmt(r.overall)} points</span>
               </span>
-              <span className={cx('grid size-7 shrink-0 place-items-center rounded-full text-xs font-extrabold', PASTEL[(r.rank - 1) % PASTEL.length].dot)} aria-label={`Rank ${r.rank}`}>
+              <span className={cx('grid size-8 shrink-0 place-items-center rounded-full text-sm font-extrabold text-neutral-900', RANK_DOT[i % RANK_DOT.length])} aria-label={`Rank ${r.rank}`}>
                 {r.rank}
               </span>
             </button>
