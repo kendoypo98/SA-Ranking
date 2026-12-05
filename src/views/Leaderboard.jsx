@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Calendar, GraduationCap, Monitor, Search, Trophy, X } from 'lucide-react'
 import { KINDS, TOTAL_MAX } from '../criteria.js'
 import { monthOptions } from '../periods.js'
-import { fetchLeaderboard, onDataChanged } from '../api.js'
+import { fetchLeaderboard, fetchPulse, onDataChanged, subscribeLive } from '../api.js'
 import { configured } from '../supabase.js'
 import Character from '../Character.jsx'
 import PeerCard from '../PeerCard.jsx'
@@ -14,6 +14,7 @@ const MEDAL_STRIP = [
   'bg-slate-300 dark:bg-slate-400/40',
   'bg-orange-200 dark:bg-orange-500/40',
 ]
+const POLL_MS = 10_000 // safety-net check; the instant updates come from the live channel
 const role = (kind) => (kind.id === 'lab' ? 'Laboratory' : 'Student Assistant')
 
 /** Round portrait: the cartoon person for students, a monitor for laboratories. */
@@ -228,27 +229,68 @@ export default function Leaderboard() {
   const [kind, setKind] = useState(KINDS.student)
   const [period, setPeriod] = useState(months[0].value) // '' = all time
   const [state, setState] = useState({ status: 'loading', rows: [], error: '' })
-  const [open, setOpen] = useState(null)
+  const [openId, setOpenId] = useState(null)
+  const [pulse, setPulse] = useState({ ok: true, at: null }) // last successful refresh
+  // Keep the details dialog pointed at the freshest row, so it updates while it is open.
+  const setOpen = (r) => setOpenId(r ? r.id : null)
+  const open = state.rows.find((r) => r.id === openId) ?? null
   const [q, setQ] = useState('')
   const seq = useRef(0)
 
-  const load = useCallback(async () => {
-    if (!configured) return setState({ status: 'error', rows: [], error: 'The database is not connected yet (see README).' })
-    const mine = ++seq.current
-    setState({ status: 'loading', rows: [], error: '' })
-    try {
-      const rows = await fetchLeaderboard(kind, period)
-      if (mine === seq.current) setState({ status: 'ready', rows, error: '' })
-    } catch (e) {
-      if (mine === seq.current) setState({ status: 'error', rows: [], error: e.message })
-    }
-  }, [kind, period])
+  const load = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!configured) return setState({ status: 'error', rows: [], error: 'The database is not connected yet (see README).' })
+      const mine = ++seq.current
+      if (!silent) setState({ status: 'loading', rows: [], error: '' })
+      try {
+        const rows = await fetchLeaderboard(kind, period)
+        if (mine !== seq.current) return
+        setState({ status: 'ready', rows, error: '' })
+        setPulse({ ok: true, at: new Date() })
+      } catch (e) {
+        if (mine !== seq.current) return
+        if (silent) setPulse((p) => ({ ...p, ok: false })) // keep what is on screen and say we are retrying
+        else setState({ status: 'error', rows: [], error: e.message })
+      }
+    },
+    [kind, period],
+  )
 
+  // Initial load, then stay live: an instant push from the database, plus a cheap check every 10 s.
   useEffect(() => {
-    setOpen(null)
+    setOpenId(null)
     setQ('')
     load()
-    return onDataChanged(load)
+    if (!configured) return
+
+    let timer
+    let last
+    const refresh = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => load({ silent: true }), 400) // several pings close together = one reload
+    }
+    const remember = () => fetchPulse().then((p) => { last = p })
+    const tick = async () => {
+      if (document.hidden) return
+      const p = await fetchPulse()
+      if (p === null || p !== last) { // null = pulse unavailable: fall back to reloading every tick
+        last = p
+        refresh()
+      }
+    }
+    remember()
+    const poll = setInterval(tick, POLL_MS)
+    const onVisible = () => !document.hidden && tick()
+    document.addEventListener('visibilitychange', onVisible)
+    const offLive = subscribeLive(() => { refresh(); remember() })
+    const offData = onDataChanged(refresh)
+    return () => {
+      clearTimeout(timer)
+      clearInterval(poll)
+      document.removeEventListener('visibilitychange', onVisible)
+      offLive()
+      offData()
+    }
   }, [load])
 
   const { status, rows, error } = state
@@ -279,6 +321,12 @@ export default function Leaderboard() {
               {kind.title} · {label}
               {rows.length > 0 && <> · {rows.length} ranked · average {fmt(avg)} / {TOTAL_MAX}</>}
             </p>
+            {pulse.at && (
+              <p className="mt-1 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400" role="status">
+                <span aria-hidden="true" className={cx('size-2 rounded-full', pulse.ok ? 'animate-pulse bg-emerald-500' : 'bg-amber-500')} />
+                {pulse.ok ? 'Live' : 'Reconnecting…'} · updated {pulse.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}
+              </p>
+            )}
           </div>
           <label className="relative block w-full sm:w-72">
             <span className="sr-only">Search</span>

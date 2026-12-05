@@ -33,6 +33,22 @@ export async function fetchLeaderboard(kind, period) {
   }))
 }
 
+// ---------- live updates ----------
+/** The "something changed" timestamp (see schema.sql, leaderboard_pulse). null = not available. */
+export async function fetchPulse() {
+  const { data, error } = await supabase.from('leaderboard_pulse').select('changed_at').eq('id', 1).maybeSingle()
+  return error ? null : (data?.changed_at ?? null)
+}
+
+/** Calls `onPing` the instant the pulse changes (Supabase Realtime). Returns an unsubscribe function. */
+export function subscribeLive(onPing) {
+  const channel = supabase
+    .channel('leaderboard-live')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'leaderboard_pulse' }, () => onPing())
+    .subscribe()
+  return () => supabase.removeChannel(channel)
+}
+
 // ---------- students and laboratories ----------
 export async function listEntities(kind, { activeOnly = false } = {}) {
   let q = supabase.from(kind.entityTable).select(`id, ${kind.nameColumn}, active, created_at`).order(kind.nameColumn)

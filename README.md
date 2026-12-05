@@ -11,6 +11,9 @@ Supervisors score Student Assistants (SAs) and laboratories using the ITO evalua
   - **Names**: rename; only the admin can delete (deleting also removes the name's scores).
   - **Settings**: account details and change password.
 
+## Live leaderboard
+The public leaderboard updates by itself. Saving a score (or changing the lists) bumps a one-row timestamp in the database (`leaderboard_pulse`); open leaderboards hear that instantly through Supabase Realtime and reload in place. As a safety net each page also checks that one row every 10 seconds and reloads only if it changed. No scores or names travel over the live channel, and the page keeps working (checking every 10 s) if Realtime is unavailable. Run `supabase/schema.sql` once to create it.
+
 ## Scoring
 Best Student Assistant (100): Punctuality and attendance 20 · Responsibility in monitoring each class 20 · Accuracy and timely submission of Computer Room Report and Laboratory Status Report 20 · Handling of equipment and troubleshooting 15 · Professionalism and conduct 15 · Initiative and teamwork 10.
 

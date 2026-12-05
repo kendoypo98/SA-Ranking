@@ -277,6 +277,57 @@ create policy lab_evaluations_update on public.lab_evaluations for update to aut
   using (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor')
   with check (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor');
 
+-- ---------------------------------------------------------------- live updates ("pulse")
+-- The public leaderboard must refresh by itself, but the score tables are private (RLS), so they cannot be
+-- streamed to visitors. Instead ONE row holds a timestamp that is bumped whenever scores or the lists change.
+-- Visitors may read just that timestamp (and subscribe to it with Supabase Realtime); when it changes their
+-- page re-asks for the leaderboard. No score or name ever travels over the live channel.
+create table if not exists public.leaderboard_pulse (
+  id          integer primary key default 1 check (id = 1),
+  changed_at  timestamptz not null default now()
+);
+insert into public.leaderboard_pulse (id) values (1) on conflict (id) do nothing;
+
+alter table public.leaderboard_pulse enable row level security;
+revoke all on public.leaderboard_pulse from anon, authenticated;
+grant select on public.leaderboard_pulse to anon, authenticated;
+drop policy if exists pulse_read on public.leaderboard_pulse;
+create policy pulse_read on public.leaderboard_pulse for select to anon, authenticated using (true);
+
+create or replace function public.touch_leaderboard_pulse()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  update public.leaderboard_pulse set changed_at = now() where id = 1;
+  return null;
+end;
+$$;
+
+-- Statement-level, so an Excel import of 40 names pings once, not 40 times.
+drop trigger if exists pulse_evaluations on public.evaluations;
+create trigger pulse_evaluations after insert or update or delete on public.evaluations
+  for each statement execute function public.touch_leaderboard_pulse();
+drop trigger if exists pulse_lab_evaluations on public.lab_evaluations;
+create trigger pulse_lab_evaluations after insert or update or delete on public.lab_evaluations
+  for each statement execute function public.touch_leaderboard_pulse();
+drop trigger if exists pulse_students on public.students;
+create trigger pulse_students after insert or update or delete on public.students
+  for each statement execute function public.touch_leaderboard_pulse();
+drop trigger if exists pulse_laboratories on public.laboratories;
+create trigger pulse_laboratories after insert or update or delete on public.laboratories
+  for each statement execute function public.touch_leaderboard_pulse();
+
+-- Let Supabase Realtime broadcast changes of this one table.
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables
+                     where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'leaderboard_pulse') then
+    alter publication supabase_realtime add table public.leaderboard_pulse;
+  end if;
+end $$;
+
 -- ---------------------------------------------------------------- public leaderboards
 -- Aggregates only: no comments, no supervisor identities. Callable without logging in.
 -- Overall (out of 100) = mean of each supervisor's own total, so every supervisor has equal weight.
