@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Check, Copy, Eye, EyeOff, KeyRound, Lock, Mail, RefreshCw, ShieldAlert, UserPlus, Users } from 'lucide-react'
-import { createEvaluator, ratingProgress } from '../api.js'
+import { Check, Copy, Eye, EyeOff, KeyRound, Lock, Mail, RefreshCw, ShieldAlert, Trash2, UserPlus, Users } from 'lucide-react'
+import { createEvaluator, deleteEvaluator, listEvaluators } from '../api.js'
 import { generatePassword } from '../passwords.js'
-import { isoDay } from '../scoring.js'
+import { addDays, dayLabel, isoDay } from '../scoring.js'
+import { swal } from '../swal.js'
 import { toast } from '../toast.js'
 import { Avatar, Button, Card, EmptyState, Field, Notice, PageHeader, cx, inputCls } from '../ui.jsx'
 import Gate from './Gate.jsx'
@@ -16,6 +17,14 @@ async function copyText(text) {
   }
 }
 
+function signedIn(iso) {
+  if (!iso) return 'never signed in'
+  const d = isoDay(new Date(iso))
+  if (d === isoDay()) return 'signed in today'
+  if (d === addDays(isoDay(), -1)) return 'signed in yesterday'
+  return `signed in ${dayLabel(d, { month: 'short', day: 'numeric' })}`
+}
+
 function CreateForm() {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -26,7 +35,11 @@ function CreateForm() {
   const [created, setCreated] = useState(null) // { name, email, password }
   const [people, setPeople] = useState(null)
 
-  const refreshPeople = useCallback(() => ratingProgress(isoDay()).then((p) => setPeople(p.map((x) => x.name))).catch(() => setPeople([])), [])
+  const [listFailed, setListFailed] = useState(false)
+  const refreshPeople = useCallback(
+    () => listEvaluators().then((p) => (setListFailed(false), setPeople(p))).catch(() => (setListFailed(true), setPeople((p) => p ?? []))),
+    [],
+  )
   useEffect(() => { refreshPeople() }, [refreshPeople])
 
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
@@ -51,6 +64,25 @@ function CreateForm() {
     }
   }
 
+  async function askDelete(p) {
+    const label = p.name || p.email
+    const n = p.scores
+    const res = await swal.fire({
+      icon: 'danger',
+      title: `Delete ${label}?`,
+      text:
+        `${label} (${p.email}) will be removed and can no longer sign in.` +
+        (n > 0 ? ` Their ${n} saved score${n === 1 ? '' : 's'} will be deleted too, which changes the leaderboard.` : '') +
+        ' This cannot be undone.',
+      confirmText: 'Yes, delete',
+      cancelText: 'Keep',
+      confirmPhrase: n > 0 ? label : '', // deleting scores is serious: make them type the name
+      preConfirm: () => deleteEvaluator(p.id, { deleteScores: n > 0 }),
+    })
+    if (res.confirmed) toast('ok', `${label} was deleted.`)
+    refreshPeople() // either way, so a count that was out of date is corrected
+  }
+
   async function copy(text, what) {
     const done = await copyText(text)
     toast(done ? 'ok' : 'error', done ? `${what} copied.` : 'Could not copy. Select the text and copy it by hand.')
@@ -58,7 +90,7 @@ function CreateForm() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Accounts" subtitle="Create a new evaluator (supervisor) account. Only you can do this." />
+      <PageHeader title="Accounts" subtitle="Create and delete evaluator (supervisor) accounts. Only you can do this." />
 
       {created && (
         <Card className="border-l-4 border-emerald-500 p-5 sm:p-6">
@@ -155,17 +187,41 @@ function CreateForm() {
       </Card>
 
       <Card className="p-5 sm:p-6">
-        <h2 className="flex items-center gap-2 text-lg font-bold"><Users className="size-5 text-indigo-500" aria-hidden="true" /> Current evaluators</h2>
+        <h2 className="flex items-center gap-2 text-lg font-bold"><Users className="size-5 text-indigo-500" aria-hidden="true" /> Accounts</h2>
+        <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">Deleting an evaluator removes their login. Administrators and your own account cannot be deleted here.</p>
         {people === null ? (
-          <div className="skeleton mt-3 h-10" />
+          <div className="skeleton mt-4 h-20" aria-hidden="true" />
+        ) : listFailed ? (
+          <p role="alert" className="mt-3 rounded-xl bg-rose-50 px-3.5 py-3 text-sm font-medium text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
+            Could not load the accounts. If the app was just updated, run the latest <code>supabase/schema.sql</code> in Supabase, then reload.
+          </p>
         ) : people.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-500">No evaluator accounts yet.</p>
+          <p className="mt-3 text-sm text-slate-500">No accounts yet.</p>
         ) : (
-          <ul className="mt-3 flex flex-wrap gap-2">
-            {people.map((n, i) => (
-              <li key={`${n}-${i}`} className="flex items-center gap-2 rounded-full bg-slate-100 py-1 pl-1 pr-3 text-sm font-medium dark:bg-slate-800">
-                <Avatar name={n} size="sm" />
-                {n}
+          <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+            {people.map((p) => (
+              <li key={p.id} className="flex items-center gap-3 py-3">
+                <Avatar name={p.name || p.email} />
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
+                    <span className="truncate">{p.name || p.email}</span>
+                    {p.isMe && <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[11px] font-bold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">you</span>}
+                    {p.role === 'admin' && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">admin</span>}
+                  </p>
+                  <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                    {p.email} · {p.scores} {p.scores === 1 ? 'score' : 'scores'} · {signedIn(p.lastSignIn)}
+                  </p>
+                </div>
+                {p.role === 'supervisor' && !p.isMe && (
+                  <button
+                    type="button"
+                    onClick={() => askDelete(p)}
+                    aria-label={`Delete ${p.name || p.email}`}
+                    className="grid size-10 shrink-0 place-items-center rounded-xl text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                  >
+                    <Trash2 className="size-4" />
+                  </button>
+                )}
               </li>
             ))}
           </ul>

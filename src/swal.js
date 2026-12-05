@@ -7,6 +7,7 @@
 //   if (await swal.confirm({ title: 'Discard changes?' })) ...      // true / false
 //   await swal.success({ title: 'Saved', text: '...', timer: 2400 }) // closes itself
 //
+// `confirmPhrase: 'Ann'` makes the confirm button wait until that text is typed (case-insensitive).
 // `preConfirm` may be async: the confirm button shows a spinner while it runs, a thrown error is shown INSIDE the
 // pop-up (it stays open so the person can retry), and its return value arrives as `res.value`.
 // Calls are queued: opening a second pop-up while one is showing waits for the first to close.
@@ -42,6 +43,7 @@ export function fire(options = {}) {
       allowEscape: true,
       timer: 0,
       preConfirm: null,
+      confirmPhrase: '', // when set, the person must type it before the confirm button works (for the riskiest actions)
       ...options,
       resolve,
     })

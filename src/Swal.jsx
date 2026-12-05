@@ -53,6 +53,8 @@ function SwalDialog({ o }) {
   const [closing, setClosing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [typed, setTyped] = useState('')
+  const phraseOk = !o.confirmPhrase || typed.trim().toLowerCase() === o.confirmPhrase.trim().toLowerCase()
   const tone = TONES[o.icon] ?? TONES.info
 
   // Plays the exit animation, THEN reports the result (and the next queued pop-up opens).
@@ -65,7 +67,7 @@ function SwalDialog({ o }) {
   const dismiss = (how) => !busy && finish({ confirmed: false, dismiss: how, value: undefined })
 
   async function confirm() {
-    if (busy || done.current) return
+    if (busy || done.current || !phraseOk) return
     if (!o.preConfirm) return finish({ confirmed: true, dismiss: null, value: undefined })
     setBusy(true)
     setError('')
@@ -120,6 +122,24 @@ function SwalDialog({ o }) {
         {o.text && <p id="swal-text" className="mx-auto mt-2.5 max-w-sm text-[15px] leading-relaxed text-slate-600 dark:text-slate-400">{o.text}</p>}
         {o.content}
 
+        {o.confirmPhrase && (
+          <label className="mt-5 block text-left">
+            <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+              Type <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono dark:bg-slate-800">{o.confirmPhrase}</span> to confirm
+            </span>
+            <input
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), confirm())}
+              disabled={busy}
+              autoComplete="off"
+              spellCheck={false}
+              aria-label={`Type ${o.confirmPhrase} to confirm`}
+              className="mt-1.5 min-h-12 w-full rounded-2xl border-0 bg-white px-4 text-[15px] ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-rose-500 dark:bg-neutral-800 dark:ring-slate-700"
+            />
+          </label>
+        )}
+
         {error && (
           <p role="alert" className="mt-5 animate-pop rounded-2xl bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
             {error}
@@ -138,7 +158,7 @@ function SwalDialog({ o }) {
               {o.cancelText}
             </button>
           )}
-          <button type="button" onClick={confirm} disabled={busy} data-autofocus={o.focus === 'confirm' ? '' : undefined} className={confirmBtn}>
+          <button type="button" onClick={confirm} disabled={busy || !phraseOk} data-autofocus={o.focus === 'confirm' ? '' : undefined} className={cx(confirmBtn, !phraseOk && '!cursor-not-allowed !opacity-40 hover:!translate-y-0')}>
             {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
             {o.confirmText}
           </button>

@@ -265,3 +265,30 @@ export async function createEvaluator({ email, password, fullName }) {
   }
   return data
 }
+
+/** Every account with its email and how many scores it owns. Empty unless you are the designated account. */
+export async function listEvaluators() {
+  const { data, error } = await supabase.rpc('list_evaluators')
+  if (error) fail(error, 'Could not load the accounts.')
+  return (data ?? []).map((r) => ({
+    id: r.id,
+    name: r.full_name || '',
+    email: r.email,
+    role: r.role,
+    lastSignIn: r.last_sign_in_at,
+    scores: Number(r.scores),
+    isMe: r.is_me,
+  }))
+}
+
+/** Deletes an evaluator account (and, when `deleteScores`, the scores it owns). The database enforces who may. */
+export async function deleteEvaluator(id, { deleteScores = false } = {}) {
+  const { error } = await supabase.rpc('delete_evaluator', { p_id: id, p_delete_scores: deleteScores })
+  if (error) {
+    console.error(error.code || '', error.message)
+    if (error.code === '42501') throw new Error('Only the designated account can delete accounts.')
+    if (error.code === 'P0001') throw new Error(error.message) // our own checks are written for people
+    throw new Error('Could not delete the account. Please try again.')
+  }
+  emitChanged()
+}

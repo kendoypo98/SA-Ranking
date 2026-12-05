@@ -399,6 +399,8 @@ declare
   v_name   text;
   v_action text;
 begin
+  -- Deleting an evaluator account removes its scores in bulk; that must not flood the history with "removed".
+  if current_setting('sa.skip_activity', true) = '1' then return null; end if;
   -- An update that changed nothing (same points, same remarks) is not worth a notification.
   if tg_op = 'UPDATE' and (to_jsonb(old) - 'updated_at') = (to_jsonb(new) - 'updated_at') then return null; end if;
 
@@ -676,7 +678,7 @@ revoke all on function public.lab_leaderboard(date, date) from public;
 grant execute on function public.leaderboard(date, date)     to anon, authenticated;
 grant execute on function public.lab_leaderboard(date, date) to anon, authenticated;
 
--- ---------------------------------------------------------------- create evaluator accounts
+-- ---------------------------------------------------------------- create / list / delete evaluator accounts
 -- Creates a ready-to-use supervisor account (email + temporary password, no email is sent, so it does not use
 -- the email limit). ONLY the one account flagged can_create_evaluators may call it, and it can only ever make
 -- plain supervisors, never admins. The profile row is made by the on_auth_user_created trigger.
@@ -728,6 +730,68 @@ end;
 $$;
 revoke all on function public.create_evaluator(text, text, text) from public, anon;
 grant execute on function public.create_evaluator(text, text, text) to authenticated;
+
+-- The account list for the one account that manages evaluators (empty for everyone else).
+drop function if exists public.list_evaluators();
+create or replace function public.list_evaluators()
+returns table (
+  id               uuid,
+  full_name        text,
+  email            text,
+  role             text,
+  created_at       timestamptz,
+  last_sign_in_at  timestamptz,
+  scores           bigint,
+  is_me            boolean
+)
+language sql stable security definer set search_path = ''
+as $$
+  select p.id, p.full_name, u.email::text, p.role, p.created_at, u.last_sign_in_at,
+         (select count(*) from public.evaluations e where e.supervisor_id = p.id)
+           + (select count(*) from public.lab_evaluations l where l.supervisor_id = p.id),
+         p.id = auth.uid()
+  from public.profiles p
+  join auth.users u on u.id = p.id
+  where exists (select 1 from public.profiles me where me.id = auth.uid() and me.can_create_evaluators)
+  order by (p.id = auth.uid()) desc, lower(coalesce(nullif(p.full_name, ''), u.email)), u.email;
+$$;
+revoke all on function public.list_evaluators() from public, anon;
+grant execute on function public.list_evaluators() to authenticated;
+
+-- Deletes an evaluator account. ONLY the one account flagged can_create_evaluators may call it, and only for
+-- plain evaluators: never itself, never an administrator. Their saved scores feed the leaderboard, so if there are
+-- any the caller must say so explicitly (p_delete_scores) and they are deleted with the account.
+create or replace function public.delete_evaluator(p_id uuid, p_delete_scores boolean default false)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_role   text;
+  v_scores bigint;
+begin
+  if not exists (select 1 from public.profiles where id = auth.uid() and can_create_evaluators) then
+    raise exception 'You are not allowed to delete accounts.' using errcode = '42501';
+  end if;
+  if p_id is null then raise exception 'Choose an evaluator to delete.'; end if;
+  if p_id = auth.uid() then raise exception 'You cannot delete your own account.'; end if;
+  select role into v_role from public.profiles where id = p_id;
+  if v_role is null then raise exception 'That account no longer exists.'; end if;
+  if v_role <> 'supervisor' then raise exception 'Only evaluator accounts can be deleted here.'; end if;
+
+  select (select count(*) from public.evaluations where supervisor_id = p_id)
+       + (select count(*) from public.lab_evaluations where supervisor_id = p_id) into v_scores;
+  if v_scores > 0 and not coalesce(p_delete_scores, false) then
+    raise exception 'This evaluator has % saved scores. Deleting the account also deletes them, so confirm that to continue.', v_scores;
+  end if;
+
+  perform set_config('sa.skip_activity', '1', true);          -- this transaction only: no "removed" spam
+  delete from public.evaluations where supervisor_id = p_id;
+  delete from public.lab_evaluations where supervisor_id = p_id;
+  delete from auth.users where id = p_id;                     -- cascades to the profile and the login records
+end;
+$$;
+revoke all on function public.delete_evaluator(uuid, boolean) from public, anon;
+grant execute on function public.delete_evaluator(uuid, boolean) to authenticated;
 
 -- ---------------------------------------------------------------- after you invite your users
 -- 1) Invite the supervisors + yourself: Dashboard > Authentication > Users > Invite user.
