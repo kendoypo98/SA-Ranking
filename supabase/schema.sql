@@ -147,6 +147,30 @@ create trigger lab_evaluations_guard
   before update on public.lab_evaluations
   for each row execute function public.lab_evaluations_guard();
 
+-- ---------------------------------------------------------------- abuse limits
+-- A compromised supervisor account could otherwise fill the lists with junk through the API.
+create or replace function public.cap_rows()
+returns trigger
+language plpgsql set search_path = ''
+as $$
+declare n integer;
+begin
+  execute format('select count(*) from public.%I', tg_table_name) into n;
+  if n >= tg_argv[0]::integer then
+    raise exception 'this list is full (% rows)', tg_argv[0];
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists students_cap on public.students;
+create trigger students_cap before insert on public.students
+  for each row execute function public.cap_rows(1000);
+
+drop trigger if exists laboratories_cap on public.laboratories;
+create trigger laboratories_cap before insert on public.laboratories
+  for each row execute function public.cap_rows(300);
+
 -- ---------------------------------------------------------------- RLS
 alter table public.profiles        enable row level security;
 alter table public.students        enable row level security;
@@ -156,6 +180,10 @@ alter table public.lab_evaluations enable row level security;
 
 revoke all on public.profiles, public.students, public.laboratories,
               public.evaluations, public.lab_evaluations from anon;
+
+-- Helpers are for signed-in users only (the public API would otherwise expose them to anyone).
+revoke execute on function public.current_role_name() from public, anon;
+grant  execute on function public.current_role_name() to authenticated;
 
 -- profiles: you can read your own; admins read all. Nobody edits roles from the app.
 drop policy if exists profiles_select on public.profiles;
@@ -172,9 +200,9 @@ create policy profiles_update_own on public.profiles for update to authenticated
   using (id = auth.uid())
   with check (id = auth.uid());
 
--- students / laboratories: supervisors and admins can read, add (the Excel import), rename and delete.
--- Deleting a student or laboratory also deletes every score recorded for it (on delete cascade);
--- the app asks for confirmation first, and "inactive" (Admin tab) hides one without losing scores.
+-- students / laboratories: supervisors and admins can read, add (the Excel import) and rename.
+-- Only ADMINS can delete: deleting also deletes every score recorded for it (on delete cascade), so a
+-- single stolen supervisor password must not be able to wipe the data. "Inactive" (Admin tab) hides a name.
 drop policy if exists students_select on public.students;
 create policy students_select on public.students for select to authenticated
   using (public.current_role_name() in ('supervisor', 'admin'));
@@ -190,7 +218,7 @@ create policy students_update on public.students for update to authenticated
 
 drop policy if exists students_delete on public.students;
 create policy students_delete on public.students for delete to authenticated
-  using (public.current_role_name() in ('supervisor', 'admin'));
+  using (public.current_role_name() = 'admin');
 
 drop policy if exists laboratories_select on public.laboratories;
 create policy laboratories_select on public.laboratories for select to authenticated
@@ -207,7 +235,7 @@ create policy laboratories_update on public.laboratories for update to authentic
 
 drop policy if exists laboratories_delete on public.laboratories;
 create policy laboratories_delete on public.laboratories for delete to authenticated
-  using (public.current_role_name() in ('supervisor', 'admin'));
+  using (public.current_role_name() = 'admin');
 
 -- evaluations: supervisors read/write ONLY their own rows (no bias from seeing peers' scores);
 -- admins can read all (to track progress) but cannot rate. No deletes.

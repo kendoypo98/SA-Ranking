@@ -3,6 +3,7 @@ import { Check, GraduationCap, Monitor, Pencil, Search, Trash2, X } from 'lucide
 import { KINDS } from '../criteria.js'
 import { cleanName, deleteEntity, listEntities, renameEntity } from '../api.js'
 import { toast } from '../toast.js'
+import { useAuth } from '../hooks.js'
 import { Avatar, Button, Card, EmptyState, PageHeader, Pager, Segmented, SortSelect, cx, inputCls, usePaging } from '../ui.jsx'
 import Gate from './Gate.jsx'
 
@@ -21,6 +22,7 @@ const SORTERS = {
 }
 
 function NamesManager() {
+  const isAdmin = useAuth().profile?.role === 'admin' // the database only lets admins delete
   const [kind, setKind] = useState(KINDS.student)
   const [items, setItems] = useState(null)
   const [q, setQ] = useState('')
@@ -83,7 +85,7 @@ function NamesManager() {
 
   return (
     <div>
-      <PageHeader title="Names" subtitle="Rename or delete student assistants and laboratories.">
+      <PageHeader title="Names" subtitle={isAdmin ? 'Rename or delete student assistants and laboratories.' : 'Rename student assistants and laboratories. Only the administrator can delete.'}>
         <Segmented
           label="List"
           value={kind.id}
@@ -145,9 +147,9 @@ function NamesManager() {
                     <button type="button" onClick={() => (setConfirm(null), setEditing({ id: item.id, name: item.name }))} aria-label={`Edit ${item.name}`} className="grid size-10 place-items-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
                       <Pencil className="size-4" />
                     </button>
-                    <button type="button" onClick={() => (setEditing(null), setConfirm(confirm === item.id ? null : item.id))} aria-label={`Delete ${item.name}`} aria-expanded={confirm === item.id} className="grid size-10 place-items-center rounded-xl text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50">
+                    {isAdmin && <button type="button" onClick={() => (setEditing(null), setConfirm(confirm === item.id ? null : item.id))} aria-label={`Delete ${item.name}`} aria-expanded={confirm === item.id} className="grid size-10 place-items-center rounded-xl text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50">
                       <Trash2 className="size-4" />
-                    </button>
+                    </button>}
                   </div>
                 )}
 

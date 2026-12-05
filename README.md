@@ -44,8 +44,25 @@ Each supervisor's score = the sum of their six points. Overall = average of all 
 4. Tighten the CSP: in `netlify.toml` replace `https://*.supabase.co wss://*.supabase.co` with your exact project host.
 
 ## Security notes
-- The browser only holds the public anon key; Row Level Security in `schema.sql` enforces access. **Never** put the `service_role` key in this project or in Netlify variables for the front end.
-- Strict headers (CSP, HSTS, no framing, nosniff, referrer and permissions policies) are set in `netlify.toml`. No third-party scripts, fonts or trackers.
-- Login errors are generic, and password-reset requests never reveal whether an email exists.
-- Rating comments are visible only to the supervisor who wrote them and to admins.
+- The browser only holds the public anon/publishable key; Row Level Security in `schema.sql` enforces access. **Never** put the `service_role` / secret key in this project, in Netlify variables, or in chat.
+- Strict headers (CSP limited to this site + your exact Supabase host, HSTS, no framing, nosniff, referrer and permissions policies) are set in `netlify.toml`. No third-party scripts, fonts or trackers, and no inline scripts.
+- Login errors are generic, and password-reset requests never reveal whether an email exists. Changing the email or password re-checks the current password.
+- Rating remarks are visible only to the supervisor who wrote them and to admins. Supervisors can only see their own scores.
+- Only the admin can delete names (deleting removes their scores); supervisors can rename. Lists are capped (1000 students, 300 laboratories) so a stolen account cannot flood the database.
 - Keep dependencies current (`npm audit`, `npm update`) before each release.
+
+## Security checklist (do these in the dashboards)
+**Supabase** (Authentication, Sign In / Providers, and Settings):
+1. **Turn OFF "Allow new users to sign up"** and **OFF "Allow anonymous sign-ins"**. New accounts get the supervisor role automatically, so open sign-up would let anyone in.
+2. Delete any demo accounts (for example `@example.com` users) and check **Authentication > Users** shows only people you know. Run `select email, created_at from auth.users order by created_at;` to be sure.
+3. Minimum password length 12; turn on leaked-password protection (Pro plan) and email confirmation.
+4. Enable **MFA** (TOTP) and use it on your own admin account. Enable **CAPTCHA** (Cloudflare Turnstile or hCaptcha) under Authentication > Attack Protection.
+5. **URL Configuration**: set Site URL to your Netlify address and list only that address under Redirect URLs (stops password-reset links being redirected elsewhere).
+6. **Database > Advisors > Security Advisor**: run it and fix anything flagged. Check **Authentication > Rate Limits**.
+7. Use a strong, unique password for the Supabase account itself and turn on its 2FA.
+
+**Netlify and GitHub**:
+1. Turn on 2FA for both accounts. Keep the repository **private** if you can (names of students are personal data).
+2. Only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` belong in Netlify's environment variables.
+3. Protect `main` (GitHub > Settings > Branches) and enable Dependabot alerts.
+4. Share the `/evaluator` link only with supervisors, and never commit the Excel file with real names.
