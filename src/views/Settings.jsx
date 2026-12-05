@@ -147,12 +147,6 @@ function ChangeEmail({ email }) {
         <Field label="New email address">
           <input className={inputCls} type="email" inputMode="email" autoComplete="email" required value={next} onChange={(e) => setNext(e.target.value)} />
         </Field>
-        {fromPlaceholder && (
-          <p className="rounded-xl bg-sky-50 px-3.5 py-3 text-sm text-sky-900 dark:bg-sky-950/50 dark:text-sky-200">
-            <strong>{email}</strong> is a placeholder address that cannot receive email, so no confirmation link can be sent. Your change takes effect immediately.
-            Use a real address if you want to be able to reset a forgotten password.
-          </p>
-        )}
         {toPlaceholder && (
           <p role="alert" className="rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
             Supabase will not send the confirmation to a placeholder address such as example.com. Enter a real email address.
