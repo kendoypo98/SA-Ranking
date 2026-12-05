@@ -9,7 +9,16 @@
 -- Scoring is DAILY: a supervisor scores each person every day (points per criterion, 100 in total) and
 -- the leaderboard shows the running PERCENTAGE (points earned / points possible) over the days.
 
-create extension if not exists pgcrypto;
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+-- create_evaluator() calls extensions.crypt(); if pgcrypto was installed somewhere else, move it.
+do $$
+begin
+  if exists (select 1 from pg_extension e join pg_namespace n on n.oid = e.extnamespace
+             where e.extname = 'pgcrypto' and n.nspname <> 'extensions') then
+    alter extension pgcrypto set schema extensions;
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------- upgrade from the old star version
 -- Star ratings (1-5) cannot be converted into points, so the old evaluations table is replaced.
@@ -49,6 +58,11 @@ create table if not exists public.profiles (
   role        text not null default 'supervisor' check (role in ('supervisor', 'admin')),
   created_at  timestamptz not null default now()
 );
+
+-- Who may create evaluator (supervisor) accounts from the app: a flag that only the project owner can set
+-- with SQL (it is not editable from the app), and a unique index that lets AT MOST ONE account hold it.
+alter table public.profiles add column if not exists can_create_evaluators boolean not null default false;
+create unique index if not exists only_one_account_creator on public.profiles ((true)) where can_create_evaluators;
 
 create table if not exists public.students (
   id          uuid primary key default gen_random_uuid(),
@@ -529,10 +543,67 @@ revoke all on function public.lab_leaderboard(date, date) from public;
 grant execute on function public.leaderboard(date, date)     to anon, authenticated;
 grant execute on function public.lab_leaderboard(date, date) to anon, authenticated;
 
+-- ---------------------------------------------------------------- create evaluator accounts
+-- Creates a ready-to-use supervisor account (email + temporary password, no email is sent, so it does not use
+-- the email limit). ONLY the one account flagged can_create_evaluators may call it, and it can only ever make
+-- plain supervisors, never admins. The profile row is made by the on_auth_user_created trigger.
+create or replace function public.create_evaluator(p_email text, p_password text, p_full_name text default '')
+returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_name  text := left(btrim(coalesce(p_full_name, '')), 80);
+  v_id    uuid := gen_random_uuid();
+begin
+  if not exists (select 1 from public.profiles where id = auth.uid() and can_create_evaluators) then
+    raise exception 'You are not allowed to create accounts.' using errcode = '42501';
+  end if;
+  if char_length(v_email) > 254 or v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    raise exception 'Enter a valid email address.';
+  end if;
+  if p_password is null or char_length(p_password) < 10 or char_length(p_password) > 72 then
+    raise exception 'The temporary password must be 10 to 72 characters.';
+  end if;
+  if (select count(*) from public.profiles) >= 25 then
+    raise exception 'The limit of 25 accounts has been reached.';
+  end if;
+  if exists (select 1 from auth.users where lower(email) = v_email) then
+    raise exception 'That email address already has an account.';
+  end if;
+
+  insert into auth.users (
+    instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+    raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+    confirmation_token, recovery_token, email_change_token_new, email_change,
+    email_change_token_current, phone_change, phone_change_token, reauthentication_token
+  ) values (
+    '00000000-0000-0000-0000-000000000000', v_id, 'authenticated', 'authenticated', v_email,
+    extensions.crypt(p_password, extensions.gen_salt('bf')), now(),
+    '{"provider":"email","providers":["email"]}',
+    jsonb_build_object('full_name', v_name, 'temp_password', true),
+    now(), now(), '', '', '', '', '', '', '', ''
+  );
+  insert into auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+  values (
+    gen_random_uuid(), v_id, v_id::text,
+    jsonb_build_object('sub', v_id::text, 'email', v_email, 'email_verified', true),
+    'email', now(), now(), now()
+  );
+  return v_id;
+end;
+$$;
+revoke all on function public.create_evaluator(text, text, text) from public, anon;
+grant execute on function public.create_evaluator(text, text, text) to authenticated;
+
 -- ---------------------------------------------------------------- after you invite your users
 -- 1) Invite the supervisors + yourself: Dashboard > Authentication > Users > Invite user.
 -- 2) Promote yourself (the owner) so you can deactivate students and see progress:
 --      update public.profiles set role = 'admin' where id = (select id from auth.users where email = 'YOU@example.com');
 -- 3) Optionally set display names:
 --      update public.profiles set full_name = 'Mr. Reyes' where id = (select id from auth.users where email = 'sup1@example.com');
+-- 3b) Choose the ONE account that may create evaluator accounts in the app (it gets an "Accounts" tab).
+--      Only one account can hold this; to move it, first run:  update public.profiles set can_create_evaluators = false;
+--      update public.profiles set can_create_evaluators = true
+--      where id = (select id from auth.users where email = 'SUPERVISOR2@EMAIL.COM');
 -- 4) Sign in on the evaluator page > Import, and upload ITO_SA_Evaluation_Format.xlsx to load the students and laboratories.

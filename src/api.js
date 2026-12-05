@@ -186,3 +186,17 @@ export async function ratingProgress(day) {
     lab: r.labs_done,
   }))
 }
+
+// ---------- accounts (only the one account flagged can_create_evaluators; enforced in the database) ----------
+/** Creates a ready-to-use supervisor account with a temporary password. Returns the new account's id. */
+export async function createEvaluator({ email, password, fullName }) {
+  const { data, error } = await supabase.rpc('create_evaluator', { p_email: email, p_password: password, p_full_name: fullName ?? '' })
+  if (error) {
+    console.error(error.code || '', error.message)
+    // Messages raised by our own checks (P0001) are written for people; permission errors get a fixed text.
+    if (error.code === '42501') throw new Error('Only the designated account can create evaluator accounts.')
+    if (error.code === 'P0001') throw new Error(error.message)
+    throw new Error('Could not create the account. Please try again.')
+  }
+  return data
+}

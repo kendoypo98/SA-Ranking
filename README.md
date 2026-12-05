@@ -9,6 +9,8 @@ Supervisors score Student Assistants (SAs) and laboratories using the ITO evalua
   - **Import**: upload the ITO Excel file; names are read from column B of the "Best Student Assistant" and "Best in Laboratory" sheets (nothing is uploaded, it is read in the browser). Names already on the list are skipped. Replace the template's "Laboratory 1-6" placeholders with real names before importing.
   - **Manage**: switch students and laboratories on or off, and see how many each supervisor has scored (counts only, never their scores).
   - **Names**: rename; only the admin can delete (deleting also removes the name's scores).
+  - **Accounts** (only ONE designated account sees this tab): create a new evaluator account with an email and a temporary password. It works at once, sends no email (so it does not use the email limit), and the new person is reminded to choose their own password. New accounts are always evaluators, never admins. The database lets at most one account hold this permission; the project owner gives it with SQL (see the notes at the end of `supabase/schema.sql`):
+    `update public.profiles set can_create_evaluators = true where id = (select id from auth.users where email = 'SUPERVISOR2@EMAIL.COM');`
   - **Settings**: account details and change password.
 
 ## Live leaderboard
