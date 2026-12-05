@@ -35,6 +35,9 @@ function Detail({ kind, r, onClose }) {
     d.showModal()
     return () => d.open && d.close()
   }, [])
+  // NOTE: do not hook the dialog's own "close" event up to onClose. React's dev double-run closes the dialog
+  // in cleanup, which fires that event and would immediately unmount the dialog we just opened.
+  // Esc is handled via "cancel"; the X button and backdrop click call onClose directly.
 
   const entries = kind.criteria.map((c) => ({ ...c, v: r.scores[c.key] }))
   // Strongest / weakest are judged by share of each criterion's maximum, so a 20-pointer is not favoured.
@@ -45,7 +48,7 @@ function Detail({ kind, r, onClose }) {
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      onCancel={(e) => (e.preventDefault(), onClose())}
       onClick={(e) => e.target === ref.current && onClose()}
       aria-labelledby="detail-name"
       className="m-auto w-[min(94vw,600px)] overflow-hidden rounded-[32px] bg-[#f7f6f4] p-0 text-slate-900 shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-sm dark:bg-neutral-900 dark:text-slate-100"
