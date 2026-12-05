@@ -81,3 +81,16 @@ export function describeLimit() {
     ? 'You stay signed in on this device until you sign out, or after 7 days without using the app.'
     : 'You are signed out when you close this tab, or after 30 minutes without using the app.'
 }
+
+/**
+ * Removes every stored Supabase login token (this tab's and the remembered one). Sign-out calls this as a last
+ * step: supabase-js keeps the token when the server cannot be reached, which would silently sign the person
+ * back in on the next page load.
+ */
+export function clearStoredSession() {
+  for (const store of [localStorage, sessionStorage]) {
+    try {
+      for (const key of Object.keys(store)) if (/^sb-.+-auth-token$/.test(key)) store.removeItem(key)
+    } catch { /* storage blocked: nothing to clear */ }
+  }
+}

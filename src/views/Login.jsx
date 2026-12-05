@@ -72,6 +72,12 @@ export function Login() {
   return (
     <Card icon={LogIn} title="Sign in with email" subtitle="Use the account your administrator created for you.">
       <form onSubmit={submit} className="mt-6 space-y-3">
+        {reason === 'partial' && (
+          <p role="status" className="flex items-start gap-2 rounded-xl bg-amber-50 px-3.5 py-3 text-sm font-medium text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">
+            <Clock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            You were signed out on this device, but we could not reach the server to sign out your other devices. Try again when you are online.
+          </p>
+        )}
         {reason === 'idle' && (
           <p role="status" className="flex items-start gap-2 rounded-xl bg-amber-50 px-3.5 py-3 text-sm font-medium text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">
             <Clock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />

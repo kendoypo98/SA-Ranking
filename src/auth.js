@@ -1,6 +1,6 @@
 // Tiny framework-neutral auth store shared by React (useSyncExternalStore) and Vue.
 import { supabase, configured } from './supabase.js'
-import { isIdleExpired, setRemembered, touch, watchIdle } from './session.js'
+import { clearStoredSession, isIdleExpired, setRemembered, touch, watchIdle } from './session.js'
 import { emailLimitError, isEmailRateLimit } from './authErrors.js'
 
 let state = { ready: false, session: null, profile: null, recovery: false, reason: null }
@@ -35,7 +35,7 @@ export async function initAuth() {
   const { data } = await supabase.auth.getSession()
   // A session left behind after a long idle period (e.g. tab restored days later) is ended, not resumed.
   if (data.session && isIdleExpired()) {
-    await supabase.auth.signOut()
+    await endSession('local')
     set({ ready: true, session: null, profile: null, reason: 'idle' })
   } else {
     if (data.session) touch(true)
@@ -92,16 +92,44 @@ export async function signIn(email, password, remember = false) {
   set({ reason: null })
 }
 
-/** `reason` is shown on the sign-in screen, e.g. 'idle' after an inactivity sign-out. */
-export async function signOut(reason = null) {
-  await supabase.auth.signOut()
-  set({ session: null, profile: null, recovery: false, reason })
+const SERVER_WAIT_MS = 4000 // never make someone wait longer than this on a slow or unreachable server
+
+/**
+ * Ends the session on the server (bounded wait) and then ALWAYS removes the stored token from this browser.
+ * supabase-js leaves the token in place when the server errors or cannot be reached, which would sign the
+ * person straight back in on reload. Returns true when the server confirmed the sign-out.
+ *   scope 'local'  = this device only          scope 'global' = every device
+ */
+async function endSession(scope) {
+  let confirmed = true
+  try {
+    const wait = new Promise((resolve) => setTimeout(() => resolve({ error: { message: 'timeout' } }), SERVER_WAIT_MS))
+    const { error } = await Promise.race([supabase.auth.signOut({ scope }), wait])
+    confirmed = !error
+  } catch {
+    confirmed = false
+  }
+  clearStoredSession()
+  return confirmed
 }
 
-/** Ends this session and every other one (other devices and browsers) for this account. */
+/**
+ * Signs out THIS device. The screen changes at once; the server is told in the background. (supabase-js signs
+ * out every device by default, so the scope is explicit.) `reason` is shown on the sign-in screen, e.g. 'idle'.
+ */
+export async function signOut(reason = null) {
+  set({ session: null, profile: null, recovery: false, reason })
+  await endSession('local')
+}
+
+/**
+ * Signs out every device. If the server cannot be reached the other devices stay signed in, so the sign-in
+ * screen says so ('partial') instead of pretending it worked. Returns true when all devices were signed out.
+ */
 export async function signOutEverywhere() {
-  await supabase.auth.signOut({ scope: 'global' })
-  set({ session: null, profile: null, recovery: false, reason: null })
+  const everywhere = await endSession('global')
+  set({ session: null, profile: null, recovery: false, reason: everywhere ? null : 'partial' })
+  return everywhere
 }
 
 export async function sendPasswordReset(email) {
