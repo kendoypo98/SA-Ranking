@@ -9,8 +9,8 @@
 //    must never be lost), and only ever sends for the account that wrote it.
 //
 // Nothing here is a second source of truth: the database still checks every score (row level security).
-import { useSyncExternalStore } from 'react'
-import { KINDS } from './criteria.js'
+import { createElement as h, useSyncExternalStore } from 'react'
+import { KINDS, TOTAL_MAX, totalOf } from './criteria.js'
 import { getAuth, signOut, subscribeAuth } from './auth.js'
 import { NetworkError, buildEvaluationValues, isOffline, removeEvaluation, saveEvaluation } from './api.js'
 import { supabase } from './supabase.js'
@@ -76,6 +76,7 @@ export const isQueued = (ob, kindId, entityId, day) => ob.items.some((it) => it.
 function enqueue(item) {
   const next = { ...item, id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, queuedAt: new Date().toISOString() }
   // Only the latest word on the same person and day matters.
+  snoozed = false
   items = [...items.filter((it) => itemKey(it) !== itemKey(next)), next]
   failed = failed.filter((it) => itemKey(it) !== itemKey(next))
   if (!persist()) throw new Error('This device has no space left to keep the score. Connect to the internet to save it.')
@@ -209,14 +210,13 @@ const listNames = (list) => {
   return names.length <= 4 ? names.join(', ') : `${names.slice(0, 4).join(', ')} and ${names.length - 4} more`
 }
 
-/** Sends everything waiting. Stops quietly if the connection is still down. Confirms with a SWAL when done. */
-export async function syncNow() {
-  if (syncing || !uid || !items.length || isOffline()) return
-  if (getAuth().session?.user.id !== uid) return // never send one person's scores under another login
+/** Sends everything waiting. Returns { sent, refused }. Throws if nothing could be sent because there is still no connection. */
+async function runSync() {
   syncing = true
   emit()
   const sent = []
   const refused = []
+  let stopped = false
   try {
     for (const it of [...items]) {
       try {
@@ -227,7 +227,8 @@ export async function syncNow() {
       } catch (e) {
         if (e instanceof NetworkError) {
           markUnreachable()
-          break // still no signal: keep everything, try again later
+          stopped = true
+          break // still no signal: keep everything that is left, try again later
         }
         items = items.filter((x) => x.id !== it.id)
         failed = [...failed, { ...it, reason: e.message || 'The server refused it.' }]
@@ -240,10 +241,68 @@ export async function syncNow() {
     persist()
     emit()
   }
-  if (sent.length || refused.length) announce(sent, refused)
+  if (stopped && !sent.length && !refused.length) throw new Error('Still no connection. Your scores are safe on this device; try again in a moment.')
+  return { sent, refused, stopped }
 }
 
-function announce(sent, refused) {
+const outOf = (it) => {
+  const kind = KINDS[it.kind]
+  return kind && it.op === 'save' ? `${Math.round(totalOf(kind, it.scores) * 100) / 100} / ${TOTAL_MAX}` : 'Remove score'
+}
+const dayShort = (day) => new Date(`${day}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+
+let asking = false // a "send your scores?" pop-up is open
+let snoozed = false // the person said "Not yet": do not ask again by itself until something changes (back online again, a new score, or they press Sync now)
+
+/**
+ * Asks the evaluator to approve the waiting changes, THEN sends them (a spinner shows in the pop-up; a failure stays in the
+ * pop-up so they can try again) and confirms the result. `auto` = triggered by the connection returning, not by a button.
+ */
+async function requestSync(auto) {
+  if (asking || syncing || !uid || !items.length || isOffline()) return
+  if (getAuth().session?.user.id !== uid) return // never send one person's scores under another login
+  if (auto) {
+    if (snoozed) return
+    if (unreachable) {
+      await probe()
+      if (unreachable) return
+    }
+  }
+  asking = true
+  snoozed = false
+  const list = [...items]
+  const res = await swal.fire({
+    icon: 'question',
+    title: `Back online. Send your ${list.length === 1 ? 'saved score' : `${list.length} saved scores`}?`,
+    text: 'You made these while you had no signal. They are only on this device until you confirm. Check them, then send.',
+    confirmText: 'Yes, send them',
+    cancelText: 'Not yet',
+    content: h(
+      'ul',
+      { className: 'mx-auto mt-4 max-h-52 max-w-sm space-y-2 overflow-y-auto text-left text-sm' },
+      list.map((it) =>
+        h(
+          'li',
+          { key: it.id, className: 'flex items-center gap-3 rounded-2xl bg-slate-100 px-3.5 py-2.5 dark:bg-white/10' },
+          h('span', { className: 'min-w-0 flex-1 truncate' }, h('strong', null, it.name || 'Unknown'), ` · ${dayShort(it.day)}`),
+          h('span', { className: it.op === 'remove' ? 'shrink-0 font-bold text-rose-600 dark:text-rose-400' : 'shrink-0 font-bold tabular-nums' }, outOf(it)),
+        ),
+      ),
+    ),
+    preConfirm: runSync,
+  })
+  asking = false
+  if (!res.confirmed) {
+    snoozed = true // they will use the Sync now button when ready
+    return
+  }
+  const { sent, refused, stopped } = res.value
+  announce(sent, refused, stopped ? items.length : 0)
+}
+/** The Sync now / Try now buttons: always asks, even after "Not yet". */
+export const syncNow = () => requestSync(false)
+
+function announce(sent, refused, left = 0) {
   const saves = sent.filter((s) => s.op === 'save').length
   const removes = sent.length - saves
   const parts = [saves && `${saves} saved score${saves === 1 ? '' : 's'}`, removes && `${removes} removal${removes === 1 ? '' : 's'}`].filter(Boolean)
@@ -255,8 +314,8 @@ function announce(sent, refused) {
     })
   } else {
     swal.success({
-      title: 'Back online. Everything is synced',
-      text: `${parts.join(' and ')} made while you were offline ${sent.length === 1 ? 'is' : 'are'} now on the server: ${listNames(sent)}.`,
+      title: left ? 'Some scores were sent' : 'Done. Everything is synced',
+      text: `${parts.join(' and ')} made while you were offline ${sent.length === 1 ? 'is' : 'are'} now on the server: ${listNames(sent)}.${left ? ` The connection dropped again, so ${left} more ${left === 1 ? 'is' : 'are'} still waiting.` : ''}`,
       confirmText: 'Great',
       timer: 0, // stays until the person has read it
     })
@@ -275,7 +334,7 @@ export function retryFailed() {
   failed = []
   persist()
   emit()
-  syncNow()
+  requestSync(false)
 }
 
 /** The Sign out button: always asks, and warns when scores are still waiting to be sent (they only reach the server after the next sign-in). */
@@ -308,27 +367,28 @@ export function initOffline() {
     if (lastUid && !id) clearCache() // signed out: forget the remembered lists (waiting scores stay, see top of file)
     lastUid = id
     loadFor(id)
-    if (id) syncNow()
+    if (id) requestSync(true)
   }
   subscribeAuth(onAuth)
   onAuth()
 
   window.addEventListener('online', () => {
     emit()
-    if (items.length) syncNow() // the SWAL that follows is the confirmation
+    snoozed = false // the signal just came back: ask again
+    if (items.length) requestSync(true) // asks the evaluator to approve before anything is sent
     else {
       toast('ok', 'You are back online.')
       if (unreachable) probe()
     }
   })
   window.addEventListener('offline', emit)
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && (items.length ? syncNow() : unreachable && probe()))
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && (items.length ? requestSync(true) : unreachable && probe()))
   // Another tab of this app changed the outbox.
   window.addEventListener('storage', (e) => uid && e.key === OUTBOX(uid) && !syncing && loadFor(uid))
   // Weak signal: the browser says "online" but requests fail. Keep trying quietly.
   setInterval(() => {
     if (!uid || isOffline()) return
-    if (items.length) syncNow()
+    if (items.length) requestSync(true)
     else if (unreachable) probe()
   }, RETRY_MS)
 }

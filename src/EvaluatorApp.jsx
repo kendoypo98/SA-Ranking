@@ -46,7 +46,7 @@ export default function EvaluatorApp() {
   const tabs = auth.session ? TABS.filter((t) => !t.needs || auth.profile?.[t.needs]) : []
   const View = VIEWS[route]
   return (
-    <Shell tabs={tabs} route={route} account>
+    <Shell tabs={tabs} route={route} account banner={auth.session ? <OfflineBar /> : null}>
       {auth.session?.user.user_metadata?.temp_password && route !== 'settings' && (
         <a
           href="#settings"
@@ -56,7 +56,6 @@ export default function EvaluatorApp() {
           You are using a temporary password. Tap here to choose your own in Settings.
         </a>
       )}
-      <OfflineBar />
       <View />
     </Shell>
   )

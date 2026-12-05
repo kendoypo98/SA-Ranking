@@ -30,7 +30,7 @@ async function review(failed) {
   if (res.confirmed) discardFailed()
 }
 
-const btn = 'shrink-0 rounded-full px-4 py-2.5 text-[13px] font-bold transition duration-150 hover:-translate-y-0.5 active:translate-y-0'
+const btn = 'shrink-0 rounded-full px-4 py-2 text-[13px] font-bold transition duration-150 hover:-translate-y-0.5 active:translate-y-0'
 
 /**
  * Connection and sync status for the signed-in evaluator. Shows nothing while everything is normal.
@@ -65,7 +65,7 @@ export default function OfflineBar() {
     tone = 'bg-amber-100 text-amber-950 ring-amber-500/30 dark:bg-amber-950 dark:text-amber-100 dark:ring-amber-400/30'
     Icon = CloudOff
     title = 'You are offline'
-    text = 'Scores you save are kept on this device and sent automatically when the signal returns.'
+    text = 'Scores are kept on this device and sent when the signal returns.'
     action = weak && n > 0 && (
       <button type="button" onClick={syncNow} className={cx(btn, 'bg-amber-900 text-white hover:bg-amber-800 dark:bg-amber-200 dark:text-amber-950')}>Try now</button>
     )
@@ -74,7 +74,7 @@ export default function OfflineBar() {
     tone = 'bg-sky-100 text-sky-950 ring-sky-500/30 dark:bg-sky-950 dark:text-sky-100 dark:ring-sky-400/30'
     Icon = ob.syncing ? Loader2 : RefreshCw
     title = ob.syncing ? 'Syncing your scores…' : 'Scores waiting to sync'
-    text = ob.syncing ? 'Sending what you saved while offline.' : 'Trying again automatically.'
+    text = ob.syncing ? 'Sending what you saved while offline.' : 'Review them and send when you are ready.'
     action = !ob.syncing && <button type="button" onClick={syncNow} className={cx(btn, 'bg-sky-900 text-white hover:bg-sky-800 dark:bg-sky-200 dark:text-sky-950')}>Sync now</button>
   } else if (failed) {
     state = 'failed'
@@ -99,36 +99,36 @@ export default function OfflineBar() {
   }
 
   return (
-    // The wrapper sticks right under the black header and has the page colour, so scrolling content never shows through the gap.
-    <div className="sticky top-[72px] z-20 -mx-4 mb-3 bg-[#f3f2f0] px-4 pb-2 pt-1 sm:-mx-8 sm:px-8 dark:bg-[#121214]">
-    <div
-      key={state} // a new state replays the slide-in
-      role="status"
-      aria-live="polite"
-      className={cx('offline-bar overflow-hidden rounded-2xl text-left shadow-lg ring-1', tone)}
-    >
-      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-3 px-4 py-3.5">
-        <span className="relative grid size-11 shrink-0 place-items-center rounded-full bg-black/10 dark:bg-white/10">
-          {(state === 'offline' || state === 'failed') && <span className="offline-ring absolute inset-0 rounded-full ring-2 ring-current" aria-hidden="true" />}
-          <Icon className={cx('relative size-5', state === 'syncing' && 'animate-spin', state === 'offline' && 'offline-icon', state === 'online' && 'offline-icon')} aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1 basis-44">
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] font-extrabold leading-tight">
-            {title}
-            {n > 0 && state !== 'syncing' && (
-              <span key={n} className="animate-pop rounded-full bg-black/10 px-2 py-0.5 text-xs font-bold tabular-nums dark:bg-white/15">{n} waiting</span>
-            )}
-          </p>
-          <p className="mt-1 text-[13px] leading-snug opacity-85">{text}</p>
+    // Lives inside the black header (see Shell), pinned at the very top while you scroll. Compact so it leaves room for the page.
+    <div className="mx-auto max-w-[1400px] px-3 pb-3 sm:px-8">
+      <div
+        key={state} // a new state replays the slide-in
+        role="status"
+        aria-live="polite"
+        className={cx('offline-bar overflow-hidden rounded-2xl text-left ring-1', tone)}
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4">
+          <span className="relative grid size-9 shrink-0 place-items-center rounded-full bg-black/10 dark:bg-white/10">
+            {(state === 'offline' || state === 'failed') && <span className="offline-ring absolute inset-0 rounded-full ring-2 ring-current" aria-hidden="true" />}
+            <Icon className={cx('relative size-[18px]', state === 'syncing' && 'animate-spin', (state === 'offline' || state === 'online') && 'offline-icon')} aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1 basis-40">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-extrabold leading-tight">
+              {title}
+              {n > 0 && state !== 'syncing' && (
+                <span key={n} className="animate-pop rounded-full bg-black/10 px-2 py-0.5 text-xs font-bold tabular-nums dark:bg-white/15">{n} waiting</span>
+              )}
+            </p>
+            <p className="mt-0.5 text-xs leading-snug opacity-85">{text}</p>
+          </div>
+          {action}
         </div>
-        {action}
+        {state === 'syncing' && (
+          <div className="h-1 bg-black/10 dark:bg-white/10" aria-hidden="true">
+            <div className="offline-run h-full w-2/5 rounded-full bg-current" />
+          </div>
+        )}
       </div>
-      {state === 'syncing' && (
-        <div className="h-1 bg-black/10 dark:bg-white/10" aria-hidden="true">
-          <div className="offline-run h-full w-2/5 rounded-full bg-current" />
-        </div>
-      )}
-    </div>
     </div>
   )
 }

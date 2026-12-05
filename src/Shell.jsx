@@ -61,7 +61,7 @@ function Account() {
  * Page chrome shared by both pages: a black top bar (brand, centered nav, account) over a big rounded
  * light "sheet" that holds the content. `tabs` is empty on the public leaderboard (no navigation at all).
  */
-export default function Shell({ tabs = [], route, account = false, children }) {
+export default function Shell({ tabs = [], route, account = false, banner = null, children }) {
   const showTabs = tabs.length > 1
   return (
     <div className={cx('min-h-dvh bg-black', showTabs && 'pb-20 sm:pb-0')}>
@@ -105,6 +105,8 @@ export default function Shell({ tabs = [], route, account = false, children }) {
             {account && <Account />}
           </div>
         </div>
+        {/* status strip (offline / syncing): part of the header, so it is always at the very top and never covers content */}
+        {banner}
       </header>
 
       {/* the light sheet, with its big rounded top edge tucked under the black bar */}
