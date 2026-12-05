@@ -1,7 +1,8 @@
 // Tiny framework-neutral auth store shared by React (useSyncExternalStore) and Vue.
 import { supabase, configured } from './supabase.js'
+import { isIdleExpired, setRemembered, touch, watchIdle } from './session.js'
 
-let state = { ready: false, session: null, profile: null, recovery: false }
+let state = { ready: false, session: null, profile: null, recovery: false, reason: null }
 const subs = new Set()
 
 export const getAuth = () => state
@@ -23,7 +24,15 @@ async function loadProfile(session) {
 export async function initAuth() {
   if (!configured) return set({ ready: true })
   const { data } = await supabase.auth.getSession()
-  set({ ready: true, session: data.session, profile: await loadProfile(data.session) })
+  // A session left behind after a long idle period (e.g. tab restored days later) is ended, not resumed.
+  if (data.session && isIdleExpired()) {
+    await supabase.auth.signOut()
+    set({ ready: true, session: null, profile: null, reason: 'idle' })
+  } else {
+    if (data.session) touch(true)
+    set({ ready: true, session: data.session, profile: await loadProfile(data.session) })
+  }
+  watchIdle(() => state.session && signOut('idle'))
 
   supabase.auth.onAuthStateChange((event, session) => {
     // Defer: calling supabase inside this callback synchronously can deadlock.
@@ -62,14 +71,24 @@ export async function changeEmail(current, newEmail) {
   if (error) throw new Error(error.message || 'Could not change your email address.')
 }
 
-export async function signIn(email, password) {
+export async function signIn(email, password, remember = false) {
+  setRemembered(remember) // decides where the new session is stored (see session.js)
   const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
   if (error) throw new Error('Invalid email or password.')
+  touch(true)
+  set({ reason: null })
 }
 
-export async function signOut() {
+/** `reason` is shown on the sign-in screen, e.g. 'idle' after an inactivity sign-out. */
+export async function signOut(reason = null) {
   await supabase.auth.signOut()
-  set({ session: null, profile: null, recovery: false })
+  set({ session: null, profile: null, recovery: false, reason })
+}
+
+/** Ends this session and every other one (other devices and browsers) for this account. */
+export async function signOutEverywhere() {
+  await supabase.auth.signOut({ scope: 'global' })
+  set({ session: null, profile: null, recovery: false, reason: null })
 }
 
 export async function sendPasswordReset(email) {

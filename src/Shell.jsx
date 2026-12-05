@@ -7,7 +7,7 @@ import { Avatar, Toaster, cx } from './ui.jsx'
 
 export const SITE_NAME = 'Student Assistant Evaluation'
 
-function ThemeButton() {
+export function ThemeButton() {
   const [theme, setTheme] = useState(currentTheme)
   const Icon = theme === 'dark' ? Sun : Moon
   return (
@@ -34,7 +34,7 @@ function Account() {
       </span>
       <button
         type="button"
-        onClick={signOut}
+        onClick={() => signOut()}
         className="flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
       >
         <LogOut className="size-4" aria-hidden="true" />

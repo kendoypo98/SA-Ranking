@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { authStorage } from './session.js'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -12,6 +13,7 @@ export const supabase = configured
       auth: {
         flowType: 'pkce', // keeps tokens out of the URL hash, which this app uses for tabs
         persistSession: true,
+        storage: authStorage, // tab-only or remembered, see session.js
         autoRefreshToken: true,
         detectSessionInUrl: true,
       },

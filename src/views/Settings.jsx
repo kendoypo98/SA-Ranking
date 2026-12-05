@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { AtSign, Check, Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck, UserRound } from 'lucide-react'
-import { changeEmail, changeName, changePassword } from '../auth.js'
+import { AtSign, Check, Clock, Eye, EyeOff, KeyRound, Lock, LogOut, Mail, MonitorSmartphone, ShieldCheck, UserRound } from 'lucide-react'
+import { changeEmail, changeName, changePassword, signOut, signOutEverywhere } from '../auth.js'
+import { describeLimit } from '../session.js'
 import { useAuth } from '../hooks.js'
 import { toast } from '../toast.js'
 import { Avatar, Button, Card, Field, Notice, PageHeader, cx, inputCls } from '../ui.jsx'
@@ -143,6 +144,48 @@ function ChangeEmail({ email }) {
   )
 }
 
+function Sessions({ session }) {
+  const [busy, setBusy] = useState(false)
+  const since = session?.user.last_sign_in_at
+    ? new Date(session.user.last_sign_in_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    : null
+
+  async function everywhere() {
+    setBusy(true)
+    try {
+      await signOutEverywhere()
+    } catch {
+      toast('error', 'Could not sign out of all devices. Please try again.')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card className="p-5 sm:p-6">
+      <SectionTitle icon={MonitorSmartphone} title="Sessions">Where you are signed in.</SectionTitle>
+      <div className="mt-5 max-w-md space-y-4">
+        <div className="rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-800/60">
+          <p className="flex items-center gap-2 font-semibold">
+            <span className="size-2 rounded-full bg-emerald-500" aria-hidden="true" /> This device · active now
+          </p>
+          {since && <p className="mt-1 text-slate-600 dark:text-slate-400">Signed in {since}</p>}
+          <p className="mt-2 flex gap-2 text-slate-600 dark:text-slate-400">
+            <Clock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            {describeLimit()}
+          </p>
+        </div>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Button variant="secondary" onClick={() => signOut()}><LogOut className="size-4" aria-hidden="true" />Sign out</Button>
+          <Button variant="secondary" loading={busy} onClick={everywhere}>Sign out of all devices</Button>
+        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Use “all devices” if you used a shared computer or think someone else has your password. Change your password first, then sign out everywhere.
+        </p>
+      </div>
+    </Card>
+  )
+}
+
 function ChangePassword() {
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
@@ -235,6 +278,7 @@ export default function Settings() {
             <ChangeName key={profile.full_name} profile={profile} />
             <ChangeEmail email={email} />
             <ChangePassword />
+            <Sessions session={auth.session} />
           </div>
         )
       }}
