@@ -30,6 +30,7 @@ export const looksUnreachable = (error) => isOffline() || (!error?.code && NETWO
 function fail(error, fallback) {
   if (error) console.error(error.code || '', error.message)
   if (looksUnreachable(error)) throw new NetworkError('You appear to be offline. Check your connection and try again.')
+  if (/no semester is running/i.test(error?.message ?? '')) throw new Error('No semester is running. Ask the Super Evaluator to start one.')
   if (error?.code === 'PGRST301' || EXPIRED_LOGIN.test(error?.message ?? '')) throw new NetworkError('Your login is refreshing. Try again in a moment.')
   throw new Error(fallback)
 }
@@ -187,10 +188,66 @@ export async function setEntityActive(kind, id, active) {
 // ---------- supervisors ----------
 const evalColumns = (kind) => [kind.fk, 'score_date', 'comment', ...kind.criteria.map((c) => c.key)].join(',')
 
-/** This supervisor's scores for one DAY, keyed by person / laboratory. */
+// ---------- semesters ("terms"), see supabase/schema.sql
+/**
+ * The running semester: { supported, term }. term = { id, name, started_at } or null when none is running.
+ * supported = false when the database has not been updated with the semester functions yet (the app then behaves as before).
+ */
+export async function fetchCurrentTerm() {
+  const { data, error } = await supabase.rpc('current_term')
+  if (error) {
+    if (error.code === 'PGRST202' || error.code === '42883' || /could not find the function/i.test(error.message ?? '')) return { supported: false, term: null }
+    fail(error, 'Could not check the semester.')
+  }
+  return { supported: true, term: data?.[0] ?? null }
+}
+
+const termOf = (r) => ({ id: r.id, name: r.name, startedAt: r.started_at, endedAt: r.ended_at, isOpen: r.is_open })
+
+export async function startTerm(name) {
+  const { data, error } = await supabase.rpc('start_term', { p_name: name })
+  if (error) fail(error, error.message || 'Could not start the semester.')
+  emitChanged()
+  return data
+}
+/** Ends the running semester; returns the saved results { student: [...], lab: [...], evaluators, scores }. */
+export async function endTerm(note = '') {
+  const { data, error } = await supabase.rpc('end_term', { p_note: note })
+  if (error) fail(error, error.message || 'Could not end the semester.')
+  emitChanged()
+  return data
+}
+export async function reopenTerm(id) {
+  const { error } = await supabase.rpc('reopen_term', { p_id: id })
+  if (error) fail(error, error.message || 'Could not reopen the semester.')
+  emitChanged()
+}
+export async function listTerms() {
+  const { data, error } = await supabase.rpc('list_terms')
+  if (error) fail(error, 'Could not load the semesters.')
+  return (data ?? []).map((r) => ({ ...termOf(r), scores: r.scores, bestStudent: r.best_student ?? [], bestLab: r.best_lab ?? [] }))
+}
+export async function getTerm(id) {
+  const { data, error } = await supabase.rpc('get_term', { p_id: id })
+  if (error) fail(error, 'Could not load the semester.')
+  const r = data?.[0]
+  if (!r) throw new Error('That semester was not found.')
+  return { ...termOf(r), note: r.note, summary: r.summary, startedBy: r.started_by_name, endedBy: r.ended_by_name }
+}
+export async function termScores(id) {
+  const { data, error } = await supabase.rpc('term_scores', { p_id: id })
+  if (error) fail(error, 'Could not load the scores.')
+  return data ?? []
+}
+
+/** This supervisor's scores for one DAY, keyed by person / laboratory. Only the running semester's. */
 export async function listMyEvaluations(kind, day) {
   const uid = getAuth().session?.user.id
-  const { data, error } = await supabase.from(kind.evalTable).select(evalColumns(kind)).eq('supervisor_id', uid).eq('score_date', day)
+  const cur = await fetchCurrentTerm()
+  if (cur.supported && !cur.term) return {}
+  let query = supabase.from(kind.evalTable).select(evalColumns(kind)).eq('supervisor_id', uid).eq('score_date', day)
+  if (cur.term) query = query.eq('term_id', cur.term.id)
+  const { data, error } = await query
   if (error) fail(error, 'Could not load your scores.')
   return Object.fromEntries(data.map((r) => [r[kind.fk], r]))
 }
@@ -201,13 +258,11 @@ export async function listMyEvaluations(kind, day) {
  */
 export async function listMyHistory(kind, sinceDay) {
   const uid = getAuth().session?.user.id
-  const { data, error } = await supabase
-    .from(kind.evalTable)
-    .select(evalColumns(kind))
-    .eq('supervisor_id', uid)
-    .gte('score_date', sinceDay)
-    .order('score_date', { ascending: false })
-    .limit(5000)
+  const cur = await fetchCurrentTerm()
+  if (cur.supported && !cur.term) return {}
+  let query = supabase.from(kind.evalTable).select(evalColumns(kind)).eq('supervisor_id', uid).gte('score_date', sinceDay)
+  if (cur.term) query = query.eq('term_id', cur.term.id) // a new semester starts without the old semester's scores
+  const { data, error } = await query.order('score_date', { ascending: false }).limit(5000)
   if (error) fail(error, 'Could not load your earlier scores.')
   const byEntity = {}
   for (const r of data) (byEntity[r[kind.fk]] ??= []).push({ ...r, date: r.score_date })

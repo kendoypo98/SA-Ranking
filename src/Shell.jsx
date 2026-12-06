@@ -93,8 +93,8 @@ export default function Shell({ tabs = [], route, account = false, banner = null
                   )}
                 >
                   <Icon className="size-4" aria-hidden="true" />
-                  <span className="hidden md:inline">{label}</span>
-                  <span className="sr-only md:hidden">{label}</span>
+                  <span className="hidden xl:inline">{label}</span>
+                  <span className="sr-only xl:hidden">{label}</span>
                 </a>
               ))}
             </nav>

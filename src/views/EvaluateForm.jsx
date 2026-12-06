@@ -6,6 +6,8 @@ import { listEntities, listMyEvaluations, listMyHistory } from '../api.js'
 import { cachedLoad, isQueued, overlayHistory, overlayMine, removeOrQueue, saveOrQueue, useOutbox } from '../offline.js'
 import { swal } from '../swal.js'
 import { Avatar, Bar, Button, Card, DateField, EmptyState, Notice, PageHeader, Pager, Segmented, SortSelect, cx, inputCls, tone, usePaging } from '../ui.jsx'
+import { CalendarOff } from 'lucide-react'
+import { noSemester, useTerm } from '../term.js'
 import PeerCard from '../PeerCard.jsx'
 import ProgressList from '../ProgressList.jsx'
 import { ActivityFeed } from '../ActivityFeed.jsx'
@@ -45,6 +47,7 @@ export default function EvaluateForm({ profile }) {
   const [baseline, setBaseline] = useState('') // what the form held when it opened, to tell if anything changed
 
   const outbox = useOutbox() // scores saved without signal and still waiting to be sent
+  const termState = useTerm()
 
   const loadHistory = useCallback(
     () => cachedLoad(`history:${kind.id}`, () => listMyHistory(kind, addDays(today, -HISTORY_DAYS))).then((h) => overlayHistory(kind, h)),
@@ -307,6 +310,16 @@ export default function EvaluateForm({ profile }) {
           </div>
         </div>
       </form>
+    )
+  }
+
+  /* ---------- no semester running: scoring is on hold ---------- */
+  if (noSemester(termState)) {
+    return (
+      <EmptyState icon={CalendarOff} title="No semester is running">
+        Scoring is on hold. The Super Evaluator starts each semester
+        {profile?.can_create_evaluators ? <> from the <a href="#semester" className="font-semibold text-indigo-600 underline dark:text-indigo-400">Semester</a> tab.</> : '. You will be able to score again as soon as it starts.'}
+      </EmptyState>
     )
   }
 

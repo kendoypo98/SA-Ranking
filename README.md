@@ -16,6 +16,16 @@ Supervisors score Student Assistants (SAs) and laboratories using the ITO evalua
 ## Pop-ups (SWAL)
 Confirmations and results use a SweetAlert-style pop-up built for this app (`src/swal.js`, `src/Swal.jsx`), so it matches the design and works with the strict content-security-policy (the SweetAlert2 library injects inline styles, which that policy blocks). It has a spring-in card, a blurred fading backdrop, an animated icon (the check and the cross draw themselves; warning and delete wobble), a clean exit animation, an optional auto-close timer bar, and runs the action with a spinner and shows a failure inside the pop-up. Danger pop-ups focus "Cancel" first. It is used to: delete a name, remove a score, discard unsaved scores, sign out of all devices, and announce a finished import. Use it anywhere with `await swal.confirm({...})`, `swal.success({...})` or `swal.fire({ preConfirm })`.
 
+## Semesters (Super Evaluator)
+
+The one account flagged `can_create_evaluators` is the **Super Evaluator**. It gets a **Semester** tab:
+
+- **Start semester**: name it (type START to confirm). Until a semester is running nobody can score and the public leaderboard is empty.
+- **End semester**: type END SEMESTER to confirm. The rankings are saved (the Best Student Assistant and Best in Laboratory included), scoring stops, and the live leaderboard starts again from empty. Scores belong to the semester that was running when they were saved (`term_id`), so nothing is deleted.
+- **Past semesters**: view the saved ranking, export it (**Results CSV**, or **All scores CSV** with every evaluator's scores and remarks), and **print a certificate** (A4 landscape) for the top 3 student assistants and the best laboratory. **Reopen** brings an ended semester back (only when none is running).
+- Ended semesters are read-only: evaluators can no longer edit or remove their scores in them.
+- Needs the latest `supabase/schema.sql` (it creates the `terms` table and the `start_term`, `end_term`, `reopen_term`, `list_terms`, `get_term`, `term_scores`, `current_term` functions). Existing scores become "Semester 1", which is left running. Until the SQL is run the app keeps working without semesters.
+
 ## Offline mode
 
 If an evaluator loses signal while scoring, nothing is lost:

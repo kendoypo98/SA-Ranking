@@ -1,4 +1,4 @@
-import { ClipboardCheck, FileUp, KeyRound, Settings as SettingsIcon, SlidersHorizontal, UserPlus } from 'lucide-react'
+import { CalendarRange, ClipboardCheck, FileUp, KeyRound, Settings as SettingsIcon, SlidersHorizontal, UserPlus } from 'lucide-react'
 import { useEffect } from 'react'
 import { useAuth, useRoute } from './hooks.js'
 import { startActivity, stopActivity } from './activity.js'
@@ -10,6 +10,7 @@ import Import from './views/Import.jsx'
 import Manage from './views/Manage.jsx'
 import Settings from './views/Settings.jsx'
 import Accounts from './views/Accounts.jsx'
+import Semester from './views/Semester.jsx'
 import { Login, NewPassword } from './views/Login.jsx'
 import { configured } from './supabase.js'
 
@@ -17,10 +18,11 @@ const TABS = [
   { id: 'evaluate', label: 'Evaluate', icon: ClipboardCheck },
   { id: 'import', label: 'Import', icon: FileUp },
   { id: 'manage', label: 'Manage', icon: SlidersHorizontal },
+  { id: 'semester', label: 'Semester', icon: CalendarRange, needs: 'can_create_evaluators' },
   { id: 'accounts', label: 'Accounts', icon: UserPlus, needs: 'can_create_evaluators' },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
 ]
-const VIEWS = { evaluate: Evaluate, import: Import, manage: Manage, accounts: Accounts, settings: Settings }
+const VIEWS = { evaluate: Evaluate, import: Import, manage: Manage, semester: Semester, accounts: Accounts, settings: Settings }
 // Old bookmarks: the former "Names" and "Admin" tabs are now Manage.
 const ALIAS = { names: 'manage', admin: 'manage' }
 

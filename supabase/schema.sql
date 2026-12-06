@@ -118,6 +118,295 @@ create table if not exists public.lab_evaluations (
 );
 create index if not exists lab_evaluations_date_idx on public.lab_evaluations (score_date);
 
+-- ---------------------------------------------------------------- semesters ("terms")
+-- The Super Evaluator (the one account flagged can_create_evaluators) starts and ends each semester. Scores belong
+-- to the semester that was running when they were saved (term_id). Ending a semester saves its results (a snapshot
+-- of the rankings, so the Best Student Assistant is kept) and the live leaderboard starts again from empty. Ended
+-- semesters stay in the database: they can be viewed, exported, printed as certificates, or reopened.
+create table if not exists public.terms (
+  id          uuid primary key default gen_random_uuid(),
+  name        text not null check (char_length(btrim(name)) between 1 and 80),
+  started_at  timestamptz not null default now(),
+  ended_at    timestamptz,
+  started_by  uuid references auth.users(id) on delete set null,
+  ended_by    uuid references auth.users(id) on delete set null,
+  summary     jsonb,                                  -- the saved rankings, written when the semester ends
+  note        text check (note is null or char_length(note) <= 300)
+);
+-- At most ONE semester can be running at a time.
+create unique index if not exists only_one_open_term on public.terms ((true)) where ended_at is null;
+alter table public.terms enable row level security;
+revoke all on public.terms from anon, authenticated;     -- closed: reached only through the functions below
+
+alter table public.evaluations     add column if not exists term_id uuid references public.terms(id) on delete cascade;
+alter table public.lab_evaluations add column if not exists term_id uuid references public.terms(id) on delete cascade;
+
+-- Existing installs: everything scored so far belongs to a first semester, which is left running.
+do $$
+declare
+  v uuid;
+begin
+  if not exists (select 1 from public.terms) then
+    insert into public.terms (name, started_at)
+    values ('Semester 1', coalesce(least((select min(created_at) from public.evaluations),
+                                         (select min(created_at) from public.lab_evaluations)), now()));
+  end if;
+  select id into v from public.terms order by (ended_at is null) desc, started_at limit 1;
+  perform set_config('sa.skip_activity', '1', true);          -- this bookkeeping must not flood the activity history
+  update public.evaluations     set term_id = v where term_id is null;
+  update public.lab_evaluations set term_id = v where term_id is null;
+  perform set_config('sa.skip_activity', '', true);
+end $$;
+alter table public.evaluations     alter column term_id set not null;
+alter table public.lab_evaluations alter column term_id set not null;
+
+-- One score per person, evaluator and day WITHIN a semester.
+alter table public.evaluations     drop constraint if exists evaluations_student_id_supervisor_id_score_date_key;
+alter table public.lab_evaluations drop constraint if exists lab_evaluations_laboratory_id_supervisor_id_score_date_key;
+create unique index if not exists evaluations_one_per_day     on public.evaluations     (student_id,    supervisor_id, score_date, term_id);
+create unique index if not exists lab_evaluations_one_per_day on public.lab_evaluations (laboratory_id, supervisor_id, score_date, term_id);
+create index if not exists evaluations_term_idx     on public.evaluations (term_id);
+create index if not exists lab_evaluations_term_idx on public.lab_evaluations (term_id);
+
+create or replace function public.open_term_id()
+returns uuid
+language sql stable security definer set search_path = ''
+as $$ select id from public.terms where ended_at is null limit 1 $$;
+revoke all on function public.open_term_id() from public, anon;
+grant execute on function public.open_term_id() to authenticated;
+
+create or replace function public.is_super()
+returns boolean
+language sql stable security definer set search_path = ''
+as $$ select coalesce((select can_create_evaluators from public.profiles where id = auth.uid()), false) $$;
+revoke all on function public.is_super() from public, anon;
+grant execute on function public.is_super() to authenticated;
+
+-- Every new score is stamped with the running semester. With none running, scoring is refused.
+create or replace function public.assign_term()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v uuid;
+begin
+  select id into v from public.terms where ended_at is null;
+  if v is null then
+    raise exception 'No semester is running. Ask the Super Evaluator to start one.' using errcode = 'P0001';
+  end if;
+  new.term_id := v;
+  return new;
+end;
+$$;
+drop trigger if exists evaluations_assign_term on public.evaluations;
+create trigger evaluations_assign_term before insert on public.evaluations
+  for each row execute function public.assign_term();
+drop trigger if exists lab_evaluations_assign_term on public.lab_evaluations;
+create trigger lab_evaluations_assign_term before insert on public.lab_evaluations
+  for each row execute function public.assign_term();
+
+-- Who is signed in, whatever the page: the running semester (anyone, also the public leaderboard). No rows = none running.
+create or replace function public.current_term()
+returns table (id uuid, name text, started_at timestamptz)
+language sql stable security definer set search_path = ''
+as $$ select t.id, t.name, t.started_at from public.terms t where t.ended_at is null limit 1 $$;
+revoke all on function public.current_term() from public;
+grant execute on function public.current_term() to anon, authenticated;
+
+-- The ranking of one semester (both lists), the same maths as the live leaderboards: each evaluator's own average
+-- daily total first, then evaluators averaged. Everyone who was scored is included, active or not. Internal only.
+create or replace function public.term_results(p_term uuid)
+returns table (kind text, rank bigint, entity_id uuid, name text, overall numeric, days integer, raters integer)
+language sql stable security definer set search_path = ''
+as $$
+  with s as (
+    select 'student'::text as kind, e.student_id as eid, e.supervisor_id as sid, e.score_date as d,
+           (e.punctuality + e.monitoring + e.reporting + e.equipment + e.professionalism + e.teamwork) as t
+    from public.evaluations e where e.term_id = p_term
+    union all
+    select 'lab'::text, l.laboratory_id, l.supervisor_id, l.score_date,
+           (l.cleanliness + l.equipment_condition + l.status_report + l.room_report + l.issue_reporting + l.safety)
+    from public.lab_evaluations l where l.term_id = p_term
+  ),
+  scored as (select * from s where t > 0),
+  per_sup as (select kind, eid, sid, avg(t) as a from scored group by kind, eid, sid),
+  agg as (select kind, eid, avg(a) as overall, count(*)::int as raters from per_sup group by kind, eid),
+  span as (select kind, eid, count(distinct d)::int as days from scored group by kind, eid)
+  select a.kind,
+         rank() over (partition by a.kind order by round(a.overall, 2) desc, a.raters desc),
+         a.eid,
+         coalesce(st.full_name, lb.name, '(deleted)'),
+         round(a.overall, 2),
+         sp.days,
+         a.raters
+  from agg a
+  join span sp on sp.kind = a.kind and sp.eid = a.eid
+  left join public.students st on a.kind = 'student' and st.id = a.eid
+  left join public.laboratories lb on a.kind = 'lab' and lb.id = a.eid
+  order by 1, 2, 4;
+$$;
+revoke all on function public.term_results(uuid) from public, anon, authenticated;
+
+create or replace function public.term_summary(p_term uuid)
+returns jsonb
+language sql stable security definer set search_path = ''
+as $$
+  select jsonb_build_object(
+    'student', coalesce((select jsonb_agg(jsonb_build_object('rank', r.rank, 'id', r.entity_id, 'name', r.name,
+                                                             'overall', r.overall, 'days', r.days, 'raters', r.raters)
+                                          order by r.rank, r.name) from public.term_results(p_term) r where r.kind = 'student'), '[]'::jsonb),
+    'lab',     coalesce((select jsonb_agg(jsonb_build_object('rank', r.rank, 'id', r.entity_id, 'name', r.name,
+                                                             'overall', r.overall, 'days', r.days, 'raters', r.raters)
+                                          order by r.rank, r.name) from public.term_results(p_term) r where r.kind = 'lab'), '[]'::jsonb),
+    'evaluators', (select count(distinct x.sid) from (select supervisor_id as sid from public.evaluations where term_id = p_term
+                                                      union all select supervisor_id from public.lab_evaluations where term_id = p_term) x),
+    'scores', (select count(*) from public.evaluations where term_id = p_term) + (select count(*) from public.lab_evaluations where term_id = p_term)
+  );
+$$;
+revoke all on function public.term_summary(uuid) from public, anon, authenticated;
+
+-- Start a semester. Super Evaluator only; only when none is running.
+create or replace function public.start_term(p_name text)
+returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_name text := btrim(coalesce(p_name, ''));
+  v uuid;
+begin
+  if not public.is_super() then raise exception 'Only the Super Evaluator can start a semester.' using errcode = '42501'; end if;
+  if v_name = '' or char_length(v_name) > 80 then raise exception 'Give the semester a name of up to 80 characters.'; end if;
+  if exists (select 1 from public.terms where ended_at is null) then
+    raise exception 'A semester is already running. End it before starting a new one.';
+  end if;
+  insert into public.terms (name, started_by) values (v_name, auth.uid()) returning id into v;
+  update public.leaderboard_pulse set changed_at = now() where id = 1;
+  return v;
+end;
+$$;
+revoke all on function public.start_term(text) from public, anon;
+grant execute on function public.start_term(text) to authenticated;
+
+-- End the running semester: its rankings are saved, scoring stops, and the live leaderboard becomes empty.
+create or replace function public.end_term(p_note text default null)
+returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v uuid;
+  v_sum jsonb;
+begin
+  if not public.is_super() then raise exception 'Only the Super Evaluator can end a semester.' using errcode = '42501'; end if;
+  select id into v from public.terms where ended_at is null for update;
+  if v is null then raise exception 'There is no running semester to end.'; end if;
+  v_sum := public.term_summary(v);
+  update public.terms
+     set ended_at = now(), ended_by = auth.uid(), summary = v_sum, note = nullif(left(btrim(coalesce(p_note, '')), 300), '')
+   where id = v;
+  update public.leaderboard_pulse set changed_at = now() where id = 1;
+  return v_sum;
+end;
+$$;
+revoke all on function public.end_term(text) from public, anon;
+grant execute on function public.end_term(text) to authenticated;
+
+-- Bring an ended semester back (its scores count again; scoring resumes). Only when none is running.
+create or replace function public.reopen_term(p_id uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.is_super() then raise exception 'Only the Super Evaluator can reopen a semester.' using errcode = '42501'; end if;
+  if exists (select 1 from public.terms where ended_at is null) then
+    raise exception 'A semester is already running. End it before reopening another.';
+  end if;
+  update public.terms set ended_at = null, ended_by = null, summary = null where id = p_id and ended_at is not null;
+  if not found then raise exception 'That semester was not found.'; end if;
+  update public.leaderboard_pulse set changed_at = now() where id = 1;
+end;
+$$;
+revoke all on function public.reopen_term(uuid) from public, anon;
+grant execute on function public.reopen_term(uuid) to authenticated;
+
+-- The semesters, newest first, with their winners. Super Evaluator and administrators only.
+create or replace function public.list_terms()
+returns table (id uuid, name text, started_at timestamptz, ended_at timestamptz, is_open boolean, scores integer,
+               best_student jsonb, best_lab jsonb)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not (public.is_super() or public.current_role_name() = 'admin') then
+    raise exception 'Only the Super Evaluator can see the semesters.' using errcode = '42501';
+  end if;
+  return query
+  select t.id, t.name, t.started_at, t.ended_at, (t.ended_at is null),
+         coalesce((s.j ->> 'scores')::int, 0),
+         coalesce((select jsonb_agg(x) from jsonb_array_elements(s.j -> 'student') x where (x ->> 'rank')::int = 1), '[]'::jsonb),
+         coalesce((select jsonb_agg(x) from jsonb_array_elements(s.j -> 'lab') x where (x ->> 'rank')::int = 1), '[]'::jsonb)
+  from public.terms t
+  cross join lateral (select coalesce(t.summary, public.term_summary(t.id)) as j) s
+  order by t.started_at desc;
+end;
+$$;
+revoke all on function public.list_terms() from public, anon;
+grant execute on function public.list_terms() to authenticated;
+
+-- One semester with its full saved rankings (live ones while it is still running).
+create or replace function public.get_term(p_id uuid)
+returns table (id uuid, name text, started_at timestamptz, ended_at timestamptz, is_open boolean, note text,
+               summary jsonb, started_by_name text, ended_by_name text)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not (public.is_super() or public.current_role_name() = 'admin') then
+    raise exception 'Only the Super Evaluator can see the semesters.' using errcode = '42501';
+  end if;
+  return query
+  select t.id, t.name, t.started_at, t.ended_at, (t.ended_at is null), t.note,
+         coalesce(t.summary, public.term_summary(t.id)),
+         (select p.full_name from public.profiles p where p.id = t.started_by),
+         (select p.full_name from public.profiles p where p.id = t.ended_by)
+  from public.terms t where t.id = p_id;
+end;
+$$;
+revoke all on function public.get_term(uuid) from public, anon;
+grant execute on function public.get_term(uuid) to authenticated;
+
+-- Every score of a semester, for the history export (who scored whom, every criterion, remarks).
+create or replace function public.term_scores(p_id uuid)
+returns table (kind text, subject text, evaluator text, score_date date, total numeric, details jsonb, comment text)
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not (public.is_super() or public.current_role_name() = 'admin') then
+    raise exception 'Only the Super Evaluator can export a semester.' using errcode = '42501';
+  end if;
+  return query
+  select 'student'::text, coalesce(s.full_name, '(deleted)'), coalesce(p.full_name, ''), e.score_date,
+         (e.punctuality + e.monitoring + e.reporting + e.equipment + e.professionalism + e.teamwork),
+         jsonb_build_object('punctuality', e.punctuality, 'monitoring', e.monitoring, 'reporting', e.reporting,
+                            'equipment', e.equipment, 'professionalism', e.professionalism, 'teamwork', e.teamwork),
+         e.comment
+  from public.evaluations e
+  left join public.students s on s.id = e.student_id
+  left join public.profiles p on p.id = e.supervisor_id
+  where e.term_id = p_id
+  union all
+  select 'lab'::text, coalesce(l.name, '(deleted)'), coalesce(p.full_name, ''), x.score_date,
+         (x.cleanliness + x.equipment_condition + x.status_report + x.room_report + x.issue_reporting + x.safety),
+         jsonb_build_object('cleanliness', x.cleanliness, 'equipment_condition', x.equipment_condition, 'status_report', x.status_report,
+                            'room_report', x.room_report, 'issue_reporting', x.issue_reporting, 'safety', x.safety),
+         x.comment
+  from public.lab_evaluations x
+  left join public.laboratories l on l.id = x.laboratory_id
+  left join public.profiles p on p.id = x.supervisor_id
+  where x.term_id = p_id
+  order by 1, 2, 4, 3;
+end;
+$$;
+revoke all on function public.term_scores(uuid) from public, anon;
+grant execute on function public.term_scores(uuid) to authenticated;
+
 -- ---------------------------------------------------------------- helpers
 create or replace function public.current_role_name()
 returns text
@@ -149,6 +438,7 @@ as $$
 begin
   if new.student_id <> old.student_id
      or new.supervisor_id <> old.supervisor_id
+     or new.term_id <> old.term_id
      or new.score_date <> old.score_date then
     raise exception 'evaluation keys cannot be changed';
   end if;
@@ -169,6 +459,7 @@ as $$
 begin
   if new.laboratory_id <> old.laboratory_id
      or new.supervisor_id <> old.supervisor_id
+     or new.term_id <> old.term_id
      or new.score_date <> old.score_date then
     raise exception 'evaluation keys cannot be changed';
   end if;
@@ -292,12 +583,12 @@ create policy evaluations_insert on public.evaluations for insert to authenticat
 
 drop policy if exists evaluations_update on public.evaluations;
 create policy evaluations_update on public.evaluations for update to authenticated
-  using (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor')
-  with check (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor');
+  using (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor' and term_id = public.open_term_id())
+  with check (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor' and term_id = public.open_term_id());
 
 drop policy if exists evaluations_delete on public.evaluations;
 create policy evaluations_delete on public.evaluations for delete to authenticated
-  using (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor');
+  using (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor' and term_id = public.open_term_id());
 
 drop policy if exists lab_evaluations_select on public.lab_evaluations;
 create policy lab_evaluations_select on public.lab_evaluations for select to authenticated
@@ -314,12 +605,12 @@ create policy lab_evaluations_insert on public.lab_evaluations for insert to aut
 
 drop policy if exists lab_evaluations_update on public.lab_evaluations;
 create policy lab_evaluations_update on public.lab_evaluations for update to authenticated
-  using (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor')
-  with check (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor');
+  using (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor' and term_id = public.open_term_id())
+  with check (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor' and term_id = public.open_term_id());
 
 drop policy if exists lab_evaluations_delete on public.lab_evaluations;
 create policy lab_evaluations_delete on public.lab_evaluations for delete to authenticated
-  using (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor');
+  using (supervisor_id = auth.uid() and public.current_role_name() = 'supervisor' and term_id = public.open_term_id());
 
 -- ---------------------------------------------------------------- live updates ("pulse")
 -- The public leaderboard must refresh by itself, but the score tables are private (RLS), so they cannot be
@@ -537,7 +828,8 @@ as $$
   with scored as (
     select x.*
     from public.evaluations x
-    where (p_from is null or x.score_date >= p_from)
+    where x.term_id = public.open_term_id()                                                                                             -- the running semester only
+      and (p_from is null or x.score_date >= p_from)
       and (p_to is null or x.score_date <= p_to)
       and x.punctuality + x.monitoring + x.reporting + x.equipment + x.professionalism + x.teamwork > 0                                  -- a day totalling 0 means "not scored"
   ),
@@ -607,7 +899,8 @@ as $$
   with scored as (
     select x.*
     from public.lab_evaluations x
-    where (p_from is null or x.score_date >= p_from)
+    where x.term_id = public.open_term_id()                                                                                             -- the running semester only
+      and (p_from is null or x.score_date >= p_from)
       and (p_to is null or x.score_date <= p_to)
       and x.cleanliness + x.equipment_condition + x.status_report + x.room_report + x.issue_reporting + x.safety > 0                                  -- a day totalling 0 means "not scored"
   ),
@@ -664,8 +957,8 @@ language sql stable security definer set search_path = ''
 as $$
   select p.id,
          p.full_name,
-         (select count(*)::int from public.evaluations e     where e.supervisor_id = p.id and e.score_date = p_day),
-         (select count(*)::int from public.lab_evaluations l where l.supervisor_id = p.id and l.score_date = p_day)
+         (select count(*)::int from public.evaluations e     where e.supervisor_id = p.id and e.score_date = p_day and e.term_id = public.open_term_id()),
+         (select count(*)::int from public.lab_evaluations l where l.supervisor_id = p.id and l.score_date = p_day and l.term_id = public.open_term_id())
   from public.profiles p
   where p.role = 'supervisor'
     and public.current_role_name() in ('supervisor', 'admin')

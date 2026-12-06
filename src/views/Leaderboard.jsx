@@ -5,12 +5,14 @@ import { monthOptions } from '../periods.js'
 import PeerCard from '../PeerCard.jsx'
 import { Crown3D, Detail, MEDAL_STRIP, Panel, fmt, role, useLeaderboard } from '../leaderboardParts.jsx'
 import { EmptyState, Notice, Pager, Segmented, Select, cx, usePaging } from '../ui.jsx'
+import { useTerm } from '../term.js'
 
 export default function Leaderboard() {
   const months = useMemo(() => monthOptions(12), [])
   const [kind, setKind] = useState(KINDS.student)
   const [period, setPeriod] = useState(months[0].value) // '' = all time
   const { status, rows, error, pulse } = useLeaderboard(kind, period)
+  const term = useTerm()
   const [openId, setOpenId] = useState(null)
   // Keep the details dialog pointed at the freshest row, so it updates while it is open.
   const setOpen = (r) => setOpenId(r ? r.id : null)
@@ -48,6 +50,11 @@ export default function Leaderboard() {
               {kind.title} · {label}
               {rows.length > 0 && <> · {rows.length} ranked · average {fmt(avg)}%</>}
             </p>
+            {term.ready && term.supported && (
+              <p className="mt-1 text-sm font-semibold text-indigo-700 dark:text-indigo-300">
+                {term.term ? term.term.name : 'No semester is running right now. The ranking starts again when the next one begins.'}
+              </p>
+            )}
             {pulse.at && (
               <p className="mt-1 flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400" role="status">
                 <span aria-hidden="true" className={cx('size-2 rounded-full', pulse.ok ? 'animate-pulse bg-emerald-500' : 'bg-amber-500')} />
